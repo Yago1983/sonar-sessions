@@ -32,3 +32,57 @@ function lienPaiement(url){
   const u = new URL(url);
   return "intent://" + u.host + u.pathname + u.search + "#Intent;scheme=https;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;S.browser_fallback_url=" + encodeURIComponent(url) + ";end";
 }
+
+/* ---------- Don en un bouton (Bancontact Pro, produit « Écran ») ----------
+   API_DON = adresse du Worker Cloudflare (cloudflare/don-worker.js). Vide = pas de bouton, virement seul. */
+const API_DON = "";
+const MONTANTS_DON = [5, 10, 20];
+
+function monterDon(box, ref){
+  if (!API_DON || !box) return false;
+  box.innerHTML = `
+    <div class="don-mts" role="group" aria-label="Montant du don">
+      ${MONTANTS_DON.map((m,i) => `<button type="button" class="don-mt${i===1?" on":""}" data-m="${m}">${m} €</button>`).join("")}
+      <label class="don-autre"><input type="number" inputmode="decimal" min="1" max="500" step="1" placeholder="Autre" aria-label="Autre montant en euros"> €</label>
+    </div>
+    <button type="button" class="don-go">Donner 10 € avec Bancontact</button>
+    <p class="don-msg" aria-live="polite"></p>
+    <img class="don-qr" alt="QR code à scanner avec votre app de paiement" hidden width="200" height="200">`;
+  let euros = 10;
+  const go = box.querySelector(".don-go"), msg = box.querySelector(".don-msg"), qr = box.querySelector(".don-qr");
+  const autre = box.querySelector(".don-autre input");
+  const maj = () => { go.textContent = euros >= 1 ? `Donner ${euros} € avec Bancontact` : "Choisissez un montant"; go.disabled = !(euros >= 1 && euros <= 500); };
+  box.querySelectorAll(".don-mt").forEach(b => b.addEventListener("click", () => {
+    box.querySelectorAll(".don-mt").forEach(x => x.classList.toggle("on", x === b)); autre.value = ""; euros = +b.dataset.m; maj();
+  }));
+  autre.addEventListener("input", () => {
+    box.querySelectorAll(".don-mt").forEach(x => x.classList.remove("on"));
+    euros = Math.round(parseFloat(String(autre.value).replace(",", ".")) || 0); maj();
+  });
+  go.addEventListener("click", async () => {
+    go.disabled = true; msg.textContent = "Ouverture de votre app de paiement…"; qr.hidden = true;
+    try {
+      const r = await fetch(API_DON, { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ montant: euros * 100, ref: ref || "" }) });
+      const d = await r.json();
+      if (!r.ok || !d.lien) throw new Error(d.erreur || r.status);
+      const retour = location.origin + location.pathname + "?merci=1";
+      const lien = d.lien + "?returnUrl=" + encodeURIComponent(retour);
+      const ua = navigator.userAgent;
+      if (/Android/i.test(ua)) {
+        const u = new URL(lien);
+        location.href = "intent://" + u.host + u.pathname + u.search + "#Intent;scheme=https;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;S.browser_fallback_url=" + encodeURIComponent(d.checkout || lien) + ";end";
+      } else if (/iPhone|iPad|iPod/i.test(ua)) {
+        location.href = lien;
+      } else {
+        // Ordinateur : on affiche un QR à scanner avec le téléphone (valable 2 minutes).
+        if (d.qr) { qr.src = d.qr; qr.hidden = false; msg.textContent = "Scannez ce code avec votre app de paiement (valable 2 minutes)."; }
+        else { location.href = d.checkout || lien; }
+      }
+    } catch (e) {
+      msg.textContent = "Le paiement n'a pas pu démarrer. Réessayez, ou faites un virement ci-dessous.";
+    } finally { setTimeout(maj, 1500); }
+  });
+  if (/[?&]merci=1/.test(location.search)) msg.textContent = "Merci pour votre don !";
+  maj();
+  return true;
+}

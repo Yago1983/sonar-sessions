@@ -72,6 +72,17 @@ footer{color:var(--muted);font-size:12px;text-align:center}
 .newsbtn{display:inline-block;border:1px solid var(--mauve);color:var(--text);text-decoration:none;font-weight:600;font-size:14px;padding:10px 16px;border-radius:6px}
 .newsbtn:hover{background:var(--mauve);color:#fff}
 .newsbtn:focus-visible{outline:2px solid #fff;outline-offset:2px}
+
+/* don en un bouton */
+.don-mts{display:flex;flex-wrap:wrap;gap:8px}
+.don-mt{border:1px solid var(--rule);background:transparent;color:var(--text);font:700 15px var(--f);padding:10px 16px;border-radius:6px;cursor:pointer}
+.don-mt.on{border-color:var(--mauve);background:var(--mauve);color:#fff}
+.don-autre{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--rule);border-radius:6px;padding:0 10px;color:var(--muted)}
+.don-autre input{width:64px;background:transparent;border:0;color:var(--text);font:600 15px var(--f);padding:10px 0;outline:none}
+.don-go{display:block;width:100%;margin-top:12px;border:0;background:var(--mauve);color:#fff;font:700 16px var(--f);padding:15px;border-radius:8px;cursor:pointer}
+.don-go[disabled]{opacity:.5;cursor:default}
+.don-msg{margin:8px 0 0;font-size:13px;color:var(--muted)}
+.don-qr{display:block;margin:10px auto 0;background:#fff;padding:8px;border-radius:8px}
 </style>
 </head>
 <body>
@@ -92,6 +103,7 @@ footer{color:var(--muted);font-size:12px;text-align:center}
 
   <section class="don" aria-labelledby="don-t">
     <h2 id="don-t">Soutenir les Sonar Sessions</h2>
+    <div id="donbox"></div>
     <a class="paybtn" id="paybtn" href="#">Faire un don avec Bancontact</a>
     <p class="paynote" id="paynote" hidden>Lien de paiement Bancontact à ajouter</p>
     <p id="don-intro"></p>
@@ -112,7 +124,7 @@ footer{color:var(--muted);font-size:12px;text-align:center}
   <footer>Sonar Artists ASBL · sonarartists.be</footer>
 </div>
 
-<script src="/events.js?v=20261118-1320"></script>
+<script src="/events.js?v=20261129-2215"></script>
 <script>
 
 const $ = s => document.querySelector(s);
@@ -146,7 +158,8 @@ function render(){
   $("#iban").textContent = IBAN;
   const pay = $("#paybtn");
   const lien = s.lienDon || LIEN_DON_GENERAL;
-  if (lien){ $("#or").textContent = "Ou par virement :"; pay.hidden = false; pay.href = lienPaiement(lien); pay.removeAttribute("aria-disabled"); $("#paynote").hidden = true; }
+  if (monterDon($("#donbox"), s.date)){ pay.hidden = true; $("#paynote").hidden = true; $("#or").textContent = "Ou par virement :"; }
+  else if (lien){ $("#or").textContent = "Ou par virement :"; pay.hidden = false; pay.href = lienPaiement(lien); pay.removeAttribute("aria-disabled"); $("#paynote").hidden = true; }
   else { pay.hidden = true; $("#paynote").hidden = true; $("#or").textContent = "Par virement :"; }
 
   $("#prev").disabled = idx === 0;

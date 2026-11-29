@@ -184,6 +184,17 @@ details.don .box p{margin:0 0 8px}
   .hero .ph img,.scrollcue::after{animation:none}
   .about .big .w{color:var(--text)}
 }
+
+/* don en un bouton */
+.don-mts{display:flex;flex-wrap:wrap;gap:8px}
+.don-mt{border:1px solid var(--rule);background:transparent;color:var(--text);font:700 15px var(--f);padding:10px 16px;border-radius:6px;cursor:pointer}
+.don-mt.on{border-color:var(--mauve);background:var(--mauve);color:#fff}
+.don-autre{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--rule);border-radius:6px;padding:0 10px;color:var(--muted)}
+.don-autre input{width:64px;background:transparent;border:0;color:var(--text);font:600 15px var(--f);padding:10px 0;outline:none}
+.don-go{display:block;width:100%;margin-top:12px;border:0;background:var(--mauve);color:#fff;font:700 16px var(--f);padding:15px;border-radius:8px;cursor:pointer}
+.don-go[disabled]{opacity:.5;cursor:default}
+.don-msg{margin:8px 0 0;font-size:13px;color:var(--muted)}
+.don-qr{display:block;margin:10px auto 0;background:#fff;padding:8px;border-radius:8px}
 </style>
 </head>
 <body>
@@ -274,6 +285,7 @@ details.don .box p{margin:0 0 8px}
         <summary>Faire un don aux Sonar Sessions</summary>
         <div class="box">
           <p>Pour aider à payer les artistes et l’organisation.</p>
+          <div id="donbox"></div>
           <a class="btn paybtn" id="paybtn" href="#" hidden>Don avec Bancontact</a>
           <span class="label">Compte (IBAN)</span>
           <div class="row"><code id="iban"></code><button class="copy" type="button" data-copy="iban">Copier</button></div>
@@ -285,7 +297,7 @@ details.don .box p{margin:0 0 8px}
   </div>
 </footer>
 
-<script src="/events.js?v=20261118-1320"></script>
+<script src="/events.js?v=20261129-2215"></script>
 <script>
 document.documentElement.classList.add("js");
 const $ = s => document.querySelector(s);
@@ -356,7 +368,7 @@ $("#lines").innerHTML = lines.map(([u,t,s],i) => `<a class="line rv" style="--d:
 
 /* donation */
 $("#iban").textContent = IBAN;
-if (LIEN_DON_GENERAL){ const b = $("#paybtn"); b.href = lienPaiement(LIEN_DON_GENERAL); b.hidden = false; }
+if (monterDon($("#donbox"), "")) {} else if (LIEN_DON_GENERAL){ const b = $("#paybtn"); b.href = lienPaiement(LIEN_DON_GENERAL); b.hidden = false; }
 document.querySelectorAll(".copy").forEach(b => b.addEventListener("click", () => {
   const node = $("#" + b.dataset.copy);
   const done = () => { b.textContent = "Copié"; setTimeout(() => b.textContent = "Copier", 1400); };
