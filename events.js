@@ -85,7 +85,11 @@ function monterDon(box, ref){
   });
   const q = new URLSearchParams(location.search);
   if (q.get("merci") === "1") msg.textContent = "Merci pour votre don !";
-  else if (/^cs_/.test(q.get("merci") || "")) {
+  else if (/^pi_/.test(q.get("payment_intent") || "")) {
+    fetch(API_DON + "?pi=" + encodeURIComponent(q.get("payment_intent"))).then(r => r.json()).then(d => {
+      msg.textContent = d.paye ? `Merci pour votre don de ${(d.montant/100).toLocaleString("fr-BE")} € !` : "Le paiement n'a pas abouti. Vous pouvez réessayer.";
+    }).catch(() => {});
+  } else if (/^cs_/.test(q.get("merci") || "")) {
     fetch(API_DON + "?session=" + encodeURIComponent(q.get("merci"))).then(r => r.json()).then(d => {
       msg.textContent = d.paye ? `Merci pour votre don de ${(d.montant/100).toLocaleString("fr-BE")} € !` : "Le paiement n'a pas été confirmé.";
     }).catch(() => {});
