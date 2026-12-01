@@ -35,7 +35,7 @@ function lienPaiement(url){
 
 /* ---------- Don en un bouton (Bancontact Pro, produit « Écran ») ----------
    API_DON = adresse du Worker Cloudflare (cloudflare/don-worker.js). Vide = pas de bouton, virement seul. */
-const API_DON = "https://sonar-don.plain-brook-0a90.workers.dev/";
+const API_DON = "https://sonar-don-stripe.plain-brook-0a90.workers.dev/";
 const MONTANTS_DON = [5, 10, 20];
 
 function monterDon(box, ref){
@@ -51,7 +51,7 @@ function monterDon(box, ref){
   let euros = 10;
   const go = box.querySelector(".don-go"), msg = box.querySelector(".don-msg"), qr = box.querySelector(".don-qr");
   const autre = box.querySelector(".don-autre input");
-  const maj = () => { go.textContent = euros >= 1 ? `Donner ${euros} € avec Bancontact` : "Choisissez un montant"; go.disabled = !(euros >= 1 && euros <= 500); };
+  const maj = () => { go.textContent = euros >= 1 ? `Donner ${euros} €` : "Choisissez un montant"; go.disabled = !(euros >= 1 && euros <= 500); };
   box.querySelectorAll(".don-mt").forEach(b => b.addEventListener("click", () => {
     box.querySelectorAll(".don-mt").forEach(x => x.classList.toggle("on", x === b)); autre.value = ""; euros = +b.dataset.m; maj();
   }));
