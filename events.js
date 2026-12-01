@@ -35,7 +35,7 @@ function lienPaiement(url){
 
 /* ---------- Don en un bouton (Bancontact Pro, produit « Écran ») ----------
    API_DON = adresse du Worker Cloudflare (cloudflare/don-worker.js). Vide = pas de bouton, virement seul. */
-const API_DON = "";
+const API_DON = "https://sonar-don.plain-brook-0a90.workers.dev/";
 const MONTANTS_DON = [5, 10, 20];
 
 function monterDon(box, ref){

@@ -36,16 +36,15 @@ export default {
     if (!Number.isFinite(montant) || montant < MIN || montant > MAX) return cors({ erreur: "montant" }, 400);
     const ref = String(data.ref || "").replace(/[^0-9-]/g, "").slice(0, 10);
 
-    const r = await fetch(API, {
-      method: "POST",
-      headers: { "Authorization": "Bearer " + env.BANCONTACT_API_KEY, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        amount: montant,
-        currency: "EUR",
-        description: ("Don Sonar Sessions " + ref).trim().slice(0, 35),
-        reference: ("DON-SONAR-SESSIONS-" + ref).slice(0, 35),
-      }),
+    const corps = JSON.stringify({
+      amount: montant,
+      currency: "EUR",
+      description: ("Don Sonar Sessions " + ref).trim().slice(0, 35),
+      reference: ("DON-SONAR-SESSIONS-" + ref).slice(0, 35),
     });
+    const appel = auth => fetch(API, { method: "POST", headers: { "Authorization": auth, "Content-Type": "application/json" }, body: corps });
+    let r = await appel("Bearer " + env.BANCONTACT_API_KEY);
+    if (r.status === 401) r = await appel(env.BANCONTACT_API_KEY);
     const p = await r.json().catch(() => ({}));
     if (!r.ok || !p._links || !p._links.deeplink) {
       console.log("Bancontact", r.status, JSON.stringify(p).slice(0, 300));
