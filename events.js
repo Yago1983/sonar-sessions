@@ -62,8 +62,9 @@ function monterDon(box, ref){
   go.addEventListener("click", async () => {
     go.disabled = true; msg.textContent = "Ouverture de votre app de paiement…"; qr.hidden = true;
     try {
-      const r = await fetch(API_DON, { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ montant: euros * 100, ref: ref || "" }) });
+      const r = await fetch(API_DON, { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ montant: euros * 100, ref: ref || "", retour: location.origin + location.pathname }) });
       const d = await r.json();
+      if (r.ok && d.url) { location.href = d.url; return; }   // Stripe : page de paiement hébergée
       if (!r.ok || !d.lien) throw new Error(d.erreur || r.status);
       const retour = location.origin + location.pathname + "?merci=1";
       const lien = d.lien + "?returnUrl=" + encodeURIComponent(retour);
@@ -82,7 +83,13 @@ function monterDon(box, ref){
       msg.textContent = "Le paiement n'a pas pu démarrer. Réessayez, ou faites un virement ci-dessous.";
     } finally { setTimeout(maj, 1500); }
   });
-  if (/[?&]merci=1/.test(location.search)) msg.textContent = "Merci pour votre don !";
+  const q = new URLSearchParams(location.search);
+  if (q.get("merci") === "1") msg.textContent = "Merci pour votre don !";
+  else if (/^cs_/.test(q.get("merci") || "")) {
+    fetch(API_DON + "?session=" + encodeURIComponent(q.get("merci"))).then(r => r.json()).then(d => {
+      msg.textContent = d.paye ? `Merci pour votre don de ${(d.montant/100).toLocaleString("fr-BE")} € !` : "Le paiement n'a pas été confirmé.";
+    }).catch(() => {});
+  } else if (q.get("annule") === "1") msg.textContent = "Paiement annulé. Vous pouvez réessayer quand vous voulez.";
   maj();
   return true;
 }
