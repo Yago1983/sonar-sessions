@@ -133,9 +133,10 @@ const fmt = iso => iso.split("-").reverse().join("/");
 const today = (() => { const t = new Date(); return new Date(t - t.getTimezoneOffset()*60000).toISOString().slice(0,10); })();
 const list = [...SESSIONS].sort((a,b) => a.date.localeCompare(b.date));
 
-// Par défaut : l'événement du jour, sinon le dernier passé (sinon le premier à venir).
-let idx = list.reduce((k, s, i) => s.date <= today ? i : k, -1);
-if (idx < 0) idx = 0;
+// Par défaut : le prochain événement (celui du jour compris). Il reste affiché jusqu'au
+// lendemain de sa date, puis on passe au suivant. S'il n'y a plus rien à venir : le dernier.
+let idx = list.findIndex(s => s.date >= today);
+if (idx < 0) idx = list.length - 1;
 
 function linkRow(label, url, btn){
   return url
@@ -148,7 +149,7 @@ function render(){
   const status = s.date === today ? `<p class="status today">Aujourd'hui</p>`
     : s.date < today ? `<p class="status">${idx === list.reduce((k,x,i)=>x.date<=today?i:k,-1) ? "Dernier événement" : "Événement passé"} · ${fmt(s.date)}</p>`
     : `<p class="status">À venir · ${fmt(s.date)}</p>`;
-  $("#event").innerHTML = `${status}<p class="serie">Sonar Sessions · ${esc(s.serie)}</p><h1 class="artist">${esc(s.artiste)}</h1>${s.date > today ? `<p class="infos">${esc(s.lieu)} · ${esc(s.heure)} · ${esc(s.prix)}</p>` : ""}`;
+  $("#event").innerHTML = `${status}<p class="serie">Sonar Sessions · ${esc(s.serie)}</p><h1 class="artist">${esc(s.artiste)}</h1>${s.date >= today ? `<p class="infos">${esc(s.lieu)} · ${esc(s.heure)} · ${esc(s.prix)}</p>` : ""}`;
 
   $("#links").innerHTML = [...(s.groupe ? [linkRow(`Découvrir ${s.artiste}`, s.lienGroupe, "Découvrir")] : []), ...LIENS.map(l => linkRow(l.label, l.url, l.btn))].join("");
 
