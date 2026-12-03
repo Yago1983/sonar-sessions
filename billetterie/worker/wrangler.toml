@@ -18,5 +18,5 @@ MAIL_NOM_EXPEDITEUR = "Sonar Sessions"
 
 [[d1_databases]]
 binding = "DB"
-database_name = "sonar-billets"
-database_id = "A-REMPLIR-APRES-wrangler-d1-create"
+database_name = "sonar-billets-test"
+database_id = "c73ce2a7-01b2-4376-b4cb-4ccb5a996d14"
