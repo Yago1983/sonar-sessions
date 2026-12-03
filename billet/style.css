@@ -1,0 +1,22 @@
+:root { --fond:#0e0b10; --carte:#19141c; --ligne:#2c2431; --mauve:#9b62d1; --texte:#f6f3f8; --doux:#a9a0b0; --rouge:#ff8a87; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--fond); color:var(--texte); font-family:"Montserrat","Helvetica Neue",Arial,sans-serif; line-height:1.5; }
+main { max-width:560px; margin:0 auto; padding:24px 18px 48px; display:flex; flex-direction:column; gap:16px; }
+h1 { font-size:1.5rem; margin:0; } h2 { font-size:1.1rem; margin:8px 0 0; }
+p { margin:0; } .doux { color:var(--doux); font-size:.95rem; }
+.carte { background:var(--carte); border:1px solid var(--ligne); border-radius:14px; padding:16px; display:flex; flex-direction:column; gap:10px; }
+#qr { background:#fff; border-radius:12px; padding:10px; align-self:center; width:min(100%,320px); }
+#qr svg { width:100%; height:auto; display:block; }
+.etat { font-weight:700; padding:10px 12px; border-radius:10px; background:var(--carte); border:1px solid var(--ligne); }
+.etat.mauvais { color:var(--rouge); border-color:var(--rouge); }
+table { width:100%; border-collapse:collapse; font-size:.95rem; } td { padding:6px 0; border-bottom:1px solid var(--ligne); } td:last-child { text-align:right; white-space:nowrap; }
+label { display:flex; flex-direction:column; gap:6px; font-weight:600; }
+input, select { font:inherit; font-size:1.05rem; padding:12px 14px; border-radius:10px; border:2px solid var(--ligne); background:var(--carte); color:var(--texte); width:100%; }
+input:focus, select:focus { outline:none; border-color:var(--mauve); }
+.ligne-choix { display:flex; gap:12px; align-items:center; } .ligne-choix input[type=checkbox], .ligne-choix input[type=radio] { width:24px; height:24px; flex:none; }
+.ligne-choix label { flex-direction:row; align-items:center; gap:10px; font-weight:600; }
+button { font:inherit; font-weight:700; font-size:1.15rem; padding:16px; border:0; border-radius:12px; background:var(--mauve); color:#fff; cursor:pointer; width:100%; }
+button:disabled { opacity:.5; cursor:wait; }
+.erreur { color:var(--rouge); font-weight:600; min-height:1.4em; }
+a { color:#c9a2ee; } [hidden] { display:none !important; }
+.total { font-size:1.3rem; font-weight:800; display:flex; justify-content:space-between; }

@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Votre billet - Sonar Sessions</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <!-- Retour de paiement : ?c=<commande> ; page d'un billet : ?b=<billet> -->
+  <section id="vue-attente" hidden>
+    <h1>Merci !</h1>
+    <p id="attente-texte" class="doux">Nous confirmons votre paiement, un instant...</p>
+  </section>
+
+  <section id="vue-liste" hidden style="display:flex;flex-direction:column;gap:12px">
+    <h1>Votre paiement est confirmé</h1>
+    <p class="doux">Un e-mail avec vos billets vient de partir. Vous pouvez aussi les ouvrir ici :</p>
+    <div id="liens-billets" style="display:flex;flex-direction:column;gap:10px"></div>
+  </section>
+
+  <section id="vue-billet" hidden style="display:flex;flex-direction:column;gap:14px">
+    <h1 id="evenement-nom"></h1>
+    <p id="evenement-quand" class="doux"></p>
+    <div id="etat-billet" class="etat" hidden></div>
+    <div id="qr" aria-label="QR code du billet"></div>
+    <div class="carte">
+      <p><strong id="billet-nom"></strong></p>
+      <p id="billet-tarif"></p>
+      <p id="billet-cd" hidden><strong>Un CD vous attend à l'entrée.</strong></p>
+    </div>
+    <h2>Reçu</h2>
+    <div class="carte"><table id="recu"></table></div>
+    <p class="doux">Présentez ce QR code à l'entrée, sur votre téléphone ou imprimé. Ne le partagez pas : un billet ne peut entrer qu'une fois.</p>
+  </section>
+
+  <p id="erreur" class="erreur" role="alert"></p>
+</main>
+<script src="config.js"></script>
+<script src="lib/qrcode.js"></script>
+<script src="billet.js"></script>
+</body>
+</html>
