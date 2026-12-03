@@ -1,0 +1,82 @@
+// Module Stripe : SEUL endroit qui parle à Stripe. Les tests le remplacent par un faux.
+// Interface attendue par le reste du code :
+//   creerSessionCheckout(env, { commande, lignes, expiresAt, successUrl, cancelUrl }) -> { id, url }
+//   recupererSession(env, sessionId) -> objet session Stripe (ou null)
+// La clé secrète vient de env.STRIPE_SECRET_KEY (jamais écrite dans le dépôt).
+// Le mode (test/live) vient de env.STRIPE_MODE, jamais du navigateur.
+
+import { egalTempsConstant, hmacSha256, versHex } from './outils.js';
+
+const API = 'https://api.stripe.com/v1';
+
+/** Garde-fou : la clé doit correspondre au mode annoncé (sk_test_ pour test, sk_live_ pour live). */
+function verifierCle(env) {
+  const mode = env.STRIPE_MODE === 'live' ? 'live' : 'test';
+  const cle = env.STRIPE_SECRET_KEY || '';
+  if (!cle.startsWith(`sk_${mode}_`) && !cle.startsWith(`rk_${mode}_`)) {
+    throw new Error('configuration_stripe');
+  }
+  return cle;
+}
+
+async function appelStripe(env, chemin, { methode = 'GET', corps } = {}) {
+  const cle = verifierCle(env);
+  const reponse = await fetch(`${API}${chemin}`, {
+    method: methode,
+    headers: {
+      authorization: `Bearer ${cle}`,
+      ...(corps ? { 'content-type': 'application/x-www-form-urlencoded' } : {}),
+    },
+    body: corps,
+  });
+  if (!reponse.ok) throw new Error('stripe_indisponible'); // détail volontairement perdu : réponse neutre
+  return reponse.json();
+}
+
+export async function creerSessionCheckout(env, { commande, lignes, expiresAt, successUrl, cancelUrl }) {
+  const p = new URLSearchParams();
+  p.set('mode', 'payment');
+  p.append('payment_method_types[0]', 'bancontact');
+  p.append('payment_method_types[1]', 'card');
+  p.set('expires_at', String(Math.floor(expiresAt.getTime() / 1000)));
+  p.set('success_url', successUrl);
+  p.set('cancel_url', cancelUrl);
+  p.set('client_reference_id', commande.id);
+  p.set('customer_email', commande.email);
+  p.set('metadata[commande_id]', commande.id);
+  lignes.forEach((l, i) => {
+    p.set(`line_items[${i}][quantity]`, String(l.quantite));
+    p.set(`line_items[${i}][price_data][currency]`, 'eur');
+    p.set(`line_items[${i}][price_data][unit_amount]`, String(l.prix_unitaire_ttc));
+    p.set(`line_items[${i}][price_data][product_data][name]`, l.libelle);
+  });
+  const s = await appelStripe(env, '/checkout/sessions', { methode: 'POST', corps: p.toString() });
+  return { id: s.id, url: s.url };
+}
+
+export async function recupererSession(env, sessionId) {
+  return appelStripe(env, `/checkout/sessions/${encodeURIComponent(sessionId)}`);
+}
+
+/**
+ * Vérifie l'en-tête Stripe-Signature (« t=1700000000,v1=abcdef... »).
+ * Signature = HMAC-SHA256(secret_webhook, `${t}.${corps_brut}`), comparée à temps constant.
+ * Tolérance : 5 minutes. Renvoie true/false.
+ */
+export async function verifierSignatureWebhook(corpsBrut, enTete, secret, maintenant, toleranceSecondes = 300) {
+  if (!enTete || !secret) return false;
+  let t = null;
+  const v1 = [];
+  for (const morceau of enTete.split(',')) {
+    const [cle, valeur] = morceau.split('=');
+    if (cle === 't') t = valeur;
+    else if (cle === 'v1' && valeur) v1.push(valeur);
+  }
+  if (!t || !/^\d+$/.test(t) || v1.length === 0) return false;
+  if (Math.abs(maintenant.getTime() / 1000 - Number(t)) > toleranceSecondes) return false;
+  const attendue = versHex(await hmacSha256(secret, `${t}.${corpsBrut}`));
+  // On compare avec toutes les signatures v1 (Stripe peut en envoyer plusieurs lors d'une rotation de secret).
+  let ok = false;
+  for (const candidate of v1) if (egalTempsConstant(attendue, candidate)) ok = true;
+  return ok;
+}

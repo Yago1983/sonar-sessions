@@ -1,0 +1,156 @@
+// Création d'une commande : validation, prix recalculés côté serveur, réservation atomique des places,
+// puis création de la session de paiement Stripe (via le module stripe.js remplaçable).
+
+import { calculerLigne } from './tva.js';
+import { ajouterSecondes, idAleatoire, iso, MESSAGE_PAIEMENT_INDISPONIBLE } from './outils.js';
+import { noter } from './journal.js';
+
+export const MAX_PLACES = 6;       // billets par commande
+export const MAX_CD = 6;           // CD par commande
+export const DON_MAX_CENTIMES = 50000; // 500 € de don maximum par commande
+export const PANIER_MINUTES = 31;  // Stripe impose au moins 30 min de durée de session
+export const MARGE_PANIER_SECONDES = 120; // la commande expire un peu APRÈS la session Stripe
+
+/**
+ * Condition SQL « il reste de la place » (utilisée par la réservation ET par la confirmation tardive).
+ * Compte : commandes payées + paniers en attente non expirés (+ éventuellement la commande elle-même),
+ * et le compare à la jauge moins le quota d'invités.
+ * Paramètres attendus, dans l'ordre : evenement_id, maintenant, places_demandees, evenement_id.
+ */
+export const SQL_PLACE_DISPONIBLE = `
+  (SELECT COALESCE(SUM(c.places), 0) FROM commandes c
+     WHERE c.evenement_id = ?
+       AND (c.statut = 'payee' OR (c.statut = 'en_attente' AND c.expire_le > ?)))
+  + ? <= (SELECT e.jauge - e.quota_invites FROM evenements e WHERE e.id = ?)`;
+
+const REGEX_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+function nettoyerTexte(t, max) {
+  return String(t ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max);
+}
+
+/**
+ * Valide la demande du navigateur. Le navigateur ne choisit QUE : l'événement, des identifiants de
+ * tarif, des quantités, un don. Aucun prix, aucun mode (test/live) ne vient de lui.
+ * Renvoie { erreur } ou { valeurs }.
+ */
+export function validerDemande(corps) {
+  if (!corps || typeof corps !== 'object') return { erreur: 'Demande invalide.' };
+  const nom = nettoyerTexte(corps.nom, 100);
+  const email = nettoyerTexte(corps.email, 200).toLowerCase();
+  if (!nom) return { erreur: 'Merci d\'indiquer votre nom.' };
+  if (!REGEX_EMAIL.test(email)) return { erreur: 'Merci d\'indiquer une adresse e-mail valide.' };
+  if (typeof corps.evenement_id !== 'string' || !corps.evenement_id) return { erreur: 'Événement manquant.' };
+  if (!Array.isArray(corps.lignes) || corps.lignes.length === 0 || corps.lignes.length > 10) {
+    return { erreur: 'Merci de choisir au moins un billet.' };
+  }
+  const quantites = new Map();
+  for (const l of corps.lignes) {
+    if (!l || typeof l.tarif_id !== 'string' || !Number.isInteger(l.quantite) || l.quantite < 1 || l.quantite > MAX_PLACES) {
+      return { erreur: 'Quantité invalide.' };
+    }
+    quantites.set(l.tarif_id, (quantites.get(l.tarif_id) || 0) + l.quantite);
+  }
+  let don = 0;
+  if (corps.don_centimes !== undefined && corps.don_centimes !== null) {
+    if (!Number.isInteger(corps.don_centimes) || corps.don_centimes < 0 || corps.don_centimes > DON_MAX_CENTIMES) {
+      return { erreur: 'Montant du don invalide.' };
+    }
+    don = corps.don_centimes;
+  }
+  return { valeurs: { nom, email, evenement_id: corps.evenement_id, quantites, don } };
+}
+
+export async function creerCommande(env, deps, corps) {
+  const verif = validerDemande(corps);
+  if (verif.erreur) return { statut: 400, corps: { erreur: verif.erreur } };
+  const { nom, email, evenement_id, quantites, don } = verif.valeurs;
+
+  const maintenant = deps.maintenant();
+  const mode = env.STRIPE_MODE === 'live' ? 'live' : 'test'; // jamais décidé par le navigateur
+
+  const evenement = await env.DB.prepare('SELECT * FROM evenements WHERE id = ?').bind(evenement_id).first();
+  if (!evenement || !evenement.vente_ouverte) {
+    return { statut: 409, corps: { erreur: 'La vente en ligne n\'est pas ouverte pour cet événement.' } };
+  }
+  const { results: tarifs } = await env.DB.prepare(
+    'SELECT * FROM tarifs WHERE evenement_id = ? AND actif = 1').bind(evenement_id).all();
+  const parId = new Map(tarifs.map((t) => [t.id, t]));
+
+  // Construction des lignes : prix et TVA lus dans la table tarifs.
+  const lignes = [];
+  let places = 0;
+  let cd = 0;
+  for (const [tarifId, quantite] of quantites) {
+    const t = parId.get(tarifId);
+    if (!t || t.type === 'don') return { statut: 400, corps: { erreur: 'Tarif inconnu.' } };
+    if (t.type === 'billet') places += quantite;
+    if (t.type === 'cd') cd += quantite;
+    const total = t.prix_centimes * quantite;
+    const { ht, tva } = calculerLigne(total, t.taux_tva_bp);
+    lignes.push({
+      tarif_id: t.id, type: t.type, libelle: t.nom, quantite,
+      prix_unitaire_ttc: t.prix_centimes, total_ttc: total, taux_tva_bp: t.taux_tva_bp, total_ht: ht, total_tva: tva,
+    });
+  }
+  if (places < 1 || places > MAX_PLACES) return { statut: 400, corps: { erreur: `Vous pouvez commander de 1 à ${MAX_PLACES} places.` } };
+  if (cd > MAX_CD) return { statut: 400, corps: { erreur: `Maximum ${MAX_CD} CD par commande.` } };
+  if (don > 0) {
+    const tarifDon = tarifs.find((t) => t.type === 'don');
+    if (!tarifDon) return { statut: 400, corps: { erreur: 'Les dons ne sont pas ouverts pour cet événement.' } };
+    const { ht, tva } = calculerLigne(don, tarifDon.taux_tva_bp);
+    lignes.push({
+      tarif_id: tarifDon.id, type: 'don', libelle: tarifDon.nom, quantite: 1,
+      prix_unitaire_ttc: don, total_ttc: don, taux_tva_bp: tarifDon.taux_tva_bp, total_ht: ht, total_tva: tva,
+    });
+  }
+  const totalCentimes = lignes.reduce((s, l) => s + l.total_ttc, 0);
+  if (totalCentimes <= 0) return { statut: 400, corps: { erreur: 'Montant invalide.' } };
+
+  const commandeId = idAleatoire();
+  const expireStripe = ajouterSecondes(maintenant, PANIER_MINUTES * 60);
+  const expireCommande = ajouterSecondes(expireStripe, MARGE_PANIER_SECONDES);
+  const t = iso(maintenant);
+
+  // RÉSERVATION ATOMIQUE : une seule requête INSERT ... SELECT ... WHERE (place disponible).
+  // Si la condition est fausse, aucune ligne n'est insérée (changes = 0) : plus de place.
+  // Les lignes sont insérées dans le même lot (transaction) et seulement si la commande existe.
+  const reservation = env.DB.prepare(
+    `INSERT INTO commandes (id, evenement_id, statut, nom, email, places, total_centimes, devise, mode, expire_le, cree_le)
+     SELECT ?, ?, 'en_attente', ?, ?, ?, ?, 'eur', ?, ?, ?
+     WHERE (SELECT vente_ouverte FROM evenements WHERE id = ?) = 1 AND ${SQL_PLACE_DISPONIBLE}`,
+  ).bind(
+    commandeId, evenement_id, nom, email, places, totalCentimes, mode, iso(expireCommande), t,
+    evenement_id,
+    evenement_id, t, places, evenement_id,
+  );
+  const insertionsLignes = lignes.map((l) => env.DB.prepare(
+    `INSERT INTO lignes_commande (commande_id, tarif_id, type, libelle, quantite, prix_unitaire_ttc, total_ttc, taux_tva_bp, total_ht, total_tva)
+     SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+     WHERE EXISTS (SELECT 1 FROM commandes WHERE id = ? AND statut = 'en_attente')`,
+  ).bind(commandeId, l.tarif_id, l.type, l.libelle, l.quantite, l.prix_unitaire_ttc, l.total_ttc,
+    l.taux_tva_bp, l.total_ht, l.total_tva, commandeId));
+
+  const resultats = await env.DB.batch([reservation, ...insertionsLignes]);
+  if (resultats[0].meta.changes !== 1) {
+    return { statut: 409, corps: { erreur: 'Il ne reste pas assez de places pour cette commande.', complet: true } };
+  }
+
+  // Création de la session de paiement. Toute erreur Stripe -> réponse neutre + place libérée.
+  const urlSite = (env.SITE_URL || '').replace(/\/$/, '');
+  try {
+    const session = await deps.stripe.creerSessionCheckout(env, {
+      commande: { id: commandeId, email },
+      lignes,
+      expiresAt: expireStripe,
+      successUrl: `${urlSite}/billet/?c=${encodeURIComponent(commandeId)}`,
+      cancelUrl: `${env.URL_VENTE || `${urlSite}/billetterie/vente.html`}?annule=1`,
+    });
+    await env.DB.prepare('UPDATE commandes SET stripe_session_id = ? WHERE id = ?').bind(session.id, commandeId).run();
+    return { statut: 200, corps: { commande_id: commandeId, url_paiement: session.url } };
+  } catch {
+    await env.DB.prepare("UPDATE commandes SET statut = 'echouee' WHERE id = ? AND statut = 'en_attente'").bind(commandeId).run();
+    await noter(env, maintenant, 'erreur', 'stripe_creation_session', commandeId, 'echec');
+    return { statut: 502, corps: { erreur: MESSAGE_PAIEMENT_INDISPONIBLE } };
+  }
+}

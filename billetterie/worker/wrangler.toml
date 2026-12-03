@@ -1,0 +1,21 @@
+# Configuration du Worker « sonar-billets » (version de test).
+# Aucun secret ici. Les secrets se posent avec « wrangler secret put NOM » (voir LISEZMOI.md) :
+#   QR_SECRET, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, BREVO_API_KEY
+name = "sonar-billets"
+main = "index.js"
+compatibility_date = "2026-11-01"
+
+[triggers]
+crons = ["*/5 * * * *"]
+
+[vars]
+STRIPE_MODE = "test"                               # "test" tant que tout n'est pas validé ; "live" = vrai argent
+SITE_URL = "https://sonarsessions.sonarartists.be" # adresse du site public (liens des mails et retour de paiement)
+ALLOWED_ORIGIN = "https://sonarsessions.sonarartists.be"
+MAIL_EXPEDITEUR = ""                               # adresse d'envoi validée dans Brevo (à remplir par Kevin)
+MAIL_NOM_EXPEDITEUR = "Sonar Sessions"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "sonar-billets"
+database_id = "A-REMPLIR-APRES-wrangler-d1-create"

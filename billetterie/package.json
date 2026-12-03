@@ -1,0 +1,17 @@
+{
+  "name": "sonar-billetterie",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Billetterie maison Sonar Sessions (Worker Cloudflare + application d'entrée). Version de test.",
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "export-csv": "node scripts/export-csv.js"
+  },
+  "devDependencies": {
+    "jsqr": "1.4.0",
+    "qrcode-generator": "^2.0.4",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.0.0"
+  }
+}
