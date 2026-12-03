@@ -2,7 +2,8 @@
 // 1. Signature vérifiée sur le CORPS BRUT (avant tout JSON.parse) : 400 si fausse.
 // 2. Idempotence : chaque event_id n'est traité qu'une fois (table stripe_evenements).
 // 3. Contrôles : mode (test/live), devise, montant, identifiant de session, metadata.commande_id.
-// 4. Un montant ou un mode incohérent ne crée AUCUN billet (réponse 422, visible dans le tableau de bord Stripe).
+// 4. Un montant ou un mode incohérent ne crée AUCUN billet. On répond 200 (pas de rejeu inutile de Stripe) et une ALERTE
+//    est écrite dans le journal puis envoyée par e-mail à l'organisateur : le journal et le mail font foi.
 
 import { verifierSignatureWebhook } from './stripe.js';
 import { iso, reponseJson } from './outils.js';
@@ -48,8 +49,9 @@ export async function traiterWebhook(request, env, deps) {
   }
 
   if (resultat.startsWith('rejete')) {
-    await env.DB.prepare('UPDATE stripe_evenements SET resultat = ? WHERE event_id = ?').bind(resultat, evenement.id).run();
-    return reponseJson({ recu: true, traite: false }, 422);
+    await env.DB.prepare('UPDATE stripe_evenements SET traite_le = ?, resultat = ? WHERE event_id = ?')
+      .bind(iso(deps.maintenant()), resultat, evenement.id).run();
+    return reponseJson({ recu: true, traite: false });
   }
   await env.DB.prepare('UPDATE stripe_evenements SET traite_le = ?, resultat = ? WHERE event_id = ?')
     .bind(iso(deps.maintenant()), resultat, evenement.id).run();
@@ -108,6 +110,15 @@ async function router(evenement, env, deps) {
       }
       await noter(env, maintenant, 'alerte', 'remboursement_partiel_a_traiter', commande.id);
       return 'remboursement_partiel';
+    }
+    case 'charge.dispute.created': {
+      // Litige (contestation de paiement par le client) : alerte à l'organisateur, rien n'est modifié automatiquement.
+      const paiementId = typeof objet.payment_intent === 'string' ? objet.payment_intent : objet.payment_intent?.id;
+      const commande = paiementId
+        ? await env.DB.prepare('SELECT id FROM commandes WHERE stripe_paiement_id = ?').bind(paiementId).first()
+        : null;
+      await noter(env, maintenant, 'alerte', 'litige_charge', commande?.id ?? null, commande ? 'litige ouvert' : 'litige ouvert, commande non retrouvee');
+      return 'litige';
     }
     default:
       return 'ignore:type';

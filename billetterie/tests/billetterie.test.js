@@ -169,7 +169,10 @@ describe('webhook Stripe', () => {
     const ctx = creerContexte();
     const { corps } = await commander(ctx);
     const r = await envoyerWebhook(ctx, evenementPaiement(ctx, corps.commande_id, { amount_total: 100 }));
-    expect(r.statut).toBe(422);
+    // Réponse 200 (Stripe ne rejoue pas) : c'est l'alerte du journal (puis le mail) qui fait foi.
+    expect(r.statut).toBe(200);
+    expect(r.corps.traite).toBe(false);
+    expect(compter(ctx, "SELECT COUNT(*) n FROM journal WHERE niveau='alerte' AND evenement='webhook_incoherent'")).toBe(1);
     expect(compter(ctx, 'SELECT COUNT(*) n FROM billets')).toBe(0);
     expect(ctx.sql.prepare('SELECT statut FROM commandes').get().statut).toBe('en_attente');
   });
@@ -177,11 +180,12 @@ describe('webhook Stripe', () => {
   it('mauvaise devise, mauvais mode (livemode) ou mauvaise session : rejeté', async () => {
     const ctx = creerContexte();
     const { corps } = await commander(ctx);
-    expect((await envoyerWebhook(ctx, evenementPaiement(ctx, corps.commande_id, { currency: 'usd' }, undefined, 'e1'))).statut).toBe(422);
-    expect((await envoyerWebhook(ctx, evenementPaiement(ctx, corps.commande_id, { id: 'cs_autre' }, undefined, 'e2'))).statut).toBe(422);
+    const refuse = async (evt) => { const r = await envoyerWebhook(ctx, evt); return [r.statut, r.corps.traite]; };
+    expect(await refuse(evenementPaiement(ctx, corps.commande_id, { currency: 'usd' }, undefined, 'e1'))).toEqual([200, false]);
+    expect(await refuse(evenementPaiement(ctx, corps.commande_id, { id: 'cs_autre' }, undefined, 'e2'))).toEqual([200, false]);
     const live = evenementPaiement(ctx, corps.commande_id, {}, undefined, 'e3');
     live.livemode = true;
-    expect((await envoyerWebhook(ctx, live)).statut).toBe(422);
+    expect(await refuse(live)).toEqual([200, false]);
     expect(compter(ctx, 'SELECT COUNT(*) n FROM billets')).toBe(0);
   });
 
@@ -291,13 +295,13 @@ describe('code d\'équipe et appareils', () => {
 
   it('5 échecs en 15 minutes : le 6e essai est bloqué, même avec le bon code ; ça se débloque ensuite', async () => {
     const ctx = creerContexte();
-    await creerAppareil(ctx, 'BONCODE-1');
+    await creerAppareil(ctx, 'BONCODE-123');
     const essai = async (code, ip = '9.9.9.9') => (await ctx.appel('POST', '/api/entree/connexion', { code }, { 'cf-connecting-ip': ip })).status;
     for (let i = 0; i < 5; i++) expect(await essai('MAUVAIS' + i)).toBe(401);
-    expect(await essai('BONCODE-1')).toBe(429);
-    expect(await essai('BONCODE-1', '8.8.8.8')).toBe(200); // une autre adresse n'est pas touchée
+    expect(await essai('BONCODE-123')).toBe(429);
+    expect(await essai('BONCODE-123', '8.8.8.8')).toBe(200); // une autre adresse n'est pas touchée
     ctx.horloge.maintenant = new Date(ctx.horloge.maintenant.getTime() + 16 * 60 * 1000);
-    expect(await essai('BONCODE-1')).toBe(200);
+    expect(await essai('BONCODE-123')).toBe(200);
   });
 
   it('jeton révoqué ou absent : accès refusé', async () => {
@@ -316,7 +320,7 @@ describe('scan à l\'entrée', () => {
     const ctx = creerContexte(options);
     const { billets } = await commandePayee(ctx, { lignes: [{ tarif_id: 'normal', quantite: 2 }, { tarif_id: 'cd', quantite: 1 }] });
     const a = await creerAppareil(ctx);
-    const b = await creerAppareil(ctx, 'AUTRE-CODE');
+    const b = await creerAppareil(ctx, 'AUTRE-CODE1');
     const scanner = async (jeton, qr, uuid, extra = {}) => {
       const r = await ctx.appel('POST', '/api/entree/scan', { qr, uuid_client: uuid, ...extra }, { authorization: `Bearer ${jeton}` });
       return { statut: r.status, ...(await r.json()) };

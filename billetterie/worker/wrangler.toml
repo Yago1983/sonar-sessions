@@ -1,6 +1,7 @@
 # Configuration du Worker « sonar-billets » (version de test).
 # Aucun secret ici. Les secrets se posent avec « wrangler secret put NOM » (voir LISEZMOI.md) :
-#   QR_SECRET, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, BREVO_API_KEY
+#   QR_SECRET, CODE_SECRET, IP_SECRET, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, BREVO_API_KEY, ALERTE_EMAIL
+# (ALERTE_EMAIL = adresse qui reçoit les alertes : un secret, pour ne pas l'écrire dans le dépôt.)
 name = "sonar-billets"
 main = "index.js"
 compatibility_date = "2026-11-01"

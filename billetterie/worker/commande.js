@@ -4,12 +4,18 @@
 import { calculerLigne } from './tva.js';
 import { ajouterSecondes, idAleatoire, iso, MESSAGE_PAIEMENT_INDISPONIBLE } from './outils.js';
 import { noter } from './journal.js';
+import { empreinteIp } from './secrets.js';
 
 export const MAX_PLACES = 6;       // billets par commande
 export const MAX_CD = 6;           // CD par commande
 export const DON_MAX_CENTIMES = 50000; // 500 € de don maximum par commande
 export const PANIER_MINUTES = 31;  // Stripe impose au moins 30 min de durée de session
 export const MARGE_PANIER_SECONDES = 120; // la commande expire un peu APRÈS la session Stripe
+// Limite de débit applicative (en plus de la règle Cloudflare à activer par Kevin, voir LISEZMOI.md) :
+// nombre maximum de paniers « en attente » non expirés, par adresse IP (hachée) et par événement.
+export const MAX_PANIERS_PAR_IP = 3;
+export const MAX_PANIERS_PAR_EVENEMENT = 40;
+export const MESSAGE_TROP_DE_DEMANDES = 'Trop de demandes en cours. Merci de réessayer dans quelques minutes.';
 
 /**
  * Condition SQL « il reste de la place » (utilisée par la réservation ET par la confirmation tardive).
@@ -61,12 +67,13 @@ export function validerDemande(corps) {
   return { valeurs: { nom, email, evenement_id: corps.evenement_id, quantites, don } };
 }
 
-export async function creerCommande(env, deps, corps) {
+export async function creerCommande(env, deps, corps, request = null) {
   const verif = validerDemande(corps);
   if (verif.erreur) return { statut: 400, corps: { erreur: verif.erreur } };
   const { nom, email, evenement_id, quantites, don } = verif.valeurs;
 
   const maintenant = deps.maintenant();
+  const ipHash = request ? await empreinteIp(env, request) : null;
   const mode = env.STRIPE_MODE === 'live' ? 'live' : 'test'; // jamais décidé par le navigateur
 
   const evenement = await env.DB.prepare('SELECT * FROM evenements WHERE id = ?').bind(evenement_id).first();
@@ -112,17 +119,23 @@ export async function creerCommande(env, deps, corps) {
   const expireCommande = ajouterSecondes(expireStripe, MARGE_PANIER_SECONDES);
   const t = iso(maintenant);
 
-  // RÉSERVATION ATOMIQUE : une seule requête INSERT ... SELECT ... WHERE (place disponible).
-  // Si la condition est fausse, aucune ligne n'est insérée (changes = 0) : plus de place.
+  // RÉSERVATION ATOMIQUE : une seule requête INSERT ... SELECT ... WHERE (place disponible ET plafonds de paniers).
+  // Si la condition est fausse, aucune ligne n'est insérée (changes = 0) : plus de place, ou trop de paniers ouverts.
+  // Le plafond est dans la même instruction : deux requêtes simultanées ne peuvent pas le dépasser.
+  // Aucune session Stripe n'est créée dans ce cas.
   // Les lignes sont insérées dans le même lot (transaction) et seulement si la commande existe.
   const reservation = env.DB.prepare(
-    `INSERT INTO commandes (id, evenement_id, statut, nom, email, places, total_centimes, devise, mode, expire_le, cree_le)
-     SELECT ?, ?, 'en_attente', ?, ?, ?, ?, 'eur', ?, ?, ?
-     WHERE (SELECT vente_ouverte FROM evenements WHERE id = ?) = 1 AND ${SQL_PLACE_DISPONIBLE}`,
+    `INSERT INTO commandes (id, evenement_id, statut, nom, email, places, total_centimes, devise, mode, expire_le, cree_le, ip_hash)
+     SELECT ?, ?, 'en_attente', ?, ?, ?, ?, 'eur', ?, ?, ?, ?
+     WHERE (SELECT vente_ouverte FROM evenements WHERE id = ?) = 1 AND ${SQL_PLACE_DISPONIBLE}
+       AND (SELECT COUNT(*) FROM commandes WHERE ip_hash IS ? AND statut = 'en_attente' AND expire_le > ?) < ?
+       AND (SELECT COUNT(*) FROM commandes WHERE evenement_id = ? AND statut = 'en_attente' AND expire_le > ?) < ?`,
   ).bind(
-    commandeId, evenement_id, nom, email, places, totalCentimes, mode, iso(expireCommande), t,
+    commandeId, evenement_id, nom, email, places, totalCentimes, mode, iso(expireCommande), t, ipHash,
     evenement_id,
     evenement_id, t, places, evenement_id,
+    ipHash, t, MAX_PANIERS_PAR_IP,
+    evenement_id, t, MAX_PANIERS_PAR_EVENEMENT,
   );
   const insertionsLignes = lignes.map((l) => env.DB.prepare(
     `INSERT INTO lignes_commande (commande_id, tarif_id, type, libelle, quantite, prix_unitaire_ttc, total_ttc, taux_tva_bp, total_ht, total_tva)
@@ -133,6 +146,14 @@ export async function creerCommande(env, deps, corps) {
 
   const resultats = await env.DB.batch([reservation, ...insertionsLignes]);
   if (resultats[0].meta.changes !== 1) {
+    // Refus : trop de paniers ouverts (réponse neutre, sans dire quelle limite) ou plus de place ?
+    const { n: parIp } = await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM commandes WHERE ip_hash IS ? AND statut = 'en_attente' AND expire_le > ?").bind(ipHash, t).first();
+    const { n: parEvt } = await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM commandes WHERE evenement_id = ? AND statut = 'en_attente' AND expire_le > ?").bind(evenement_id, t).first();
+    if (parIp >= MAX_PANIERS_PAR_IP || parEvt >= MAX_PANIERS_PAR_EVENEMENT) {
+      return { statut: 429, corps: { erreur: MESSAGE_TROP_DE_DEMANDES } };
+    }
     return { statut: 409, corps: { erreur: 'Il ne reste pas assez de places pour cette commande.', complet: true } };
   }
 

@@ -6,6 +6,8 @@ import { gerer } from '../worker/index.js';
 import { creerFauxMailer } from '../worker/mail.js';
 import { hmacSha256, versHex } from '../worker/outils.js';
 import { hacherCode } from '../worker/entree.js';
+import { secretCode } from '../worker/secrets.js';
+import { idAleatoire } from '../worker/outils.js';
 import { construireQr } from '../worker/qr.js';
 
 /** Imite l'interface D1 : prepare().bind().first()/all()/run() et batch() transactionnel. */
@@ -16,8 +18,11 @@ export function fausseD1() {
     bind: (...a) => prepare(sql, a),
     first: async () => db.prepare(sql).get(...args) ?? null,
     all: async () => ({ results: db.prepare(sql).all(...args) }),
-    run: async () => ({ meta: { changes: Number(db.prepare(sql).run(...args).changes) } }),
-    _executer: () => ({ meta: { changes: Number(db.prepare(sql).run(...args).changes) } }),
+    run: async () => prepare(sql, args)._executer(),
+    _executer: () => {
+      const r = db.prepare(sql).run(...args);
+      return { meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } };
+    },
   });
   return {
     brut: db,
@@ -58,7 +63,7 @@ export function fauxStripe() {
   return f;
 }
 
-export function creerContexte({ jauge = 10, quotaInvites = 0, mode = 'test' } = {}) {
+export function creerContexte({ jauge = 10, quotaInvites = 0, mode = 'test', envSupp = {} } = {}) {
   const DB = fausseD1();
   const horloge = { maintenant: new Date('2026-12-03T12:00:00.000Z') };
   const stripe = fauxStripe();
@@ -66,7 +71,7 @@ export function creerContexte({ jauge = 10, quotaInvites = 0, mode = 'test' } = 
   const deps = { maintenant: () => new Date(horloge.maintenant), stripe, mailer };
   const env = {
     DB, QR_SECRET: SECRET_QR, STRIPE_WEBHOOK_SECRET: SECRET_WEBHOOK, STRIPE_MODE: mode,
-    SITE_URL: 'https://site.test', ALLOWED_ORIGIN: 'https://site.test',
+    SITE_URL: 'https://site.test', ALLOWED_ORIGIN: 'https://site.test', ...envSupp,
   };
   DB.brut.exec(`
     INSERT INTO evenements VALUES ('jam','Jam de test','2026-12-10T18:30:00.000Z','Lieu test',${jauge},${quotaInvites},1,'2026-12-01T00:00:00.000Z');
@@ -84,11 +89,11 @@ export function creerContexte({ jauge = 10, quotaInvites = 0, mode = 'test' } = 
   return { env, deps, DB, horloge, stripe, mailer, appel, sql: DB.brut };
 }
 
-export async function commander(ctx, surcharge = {}) {
+export async function commander(ctx, surcharge = {}, entetes = {}) {
   const r = await ctx.appel('POST', '/api/commande', {
     evenement_id: 'jam', nom: 'Test Personne', email: 'test@exemple.invalid',
     lignes: [{ tarif_id: 'normal', quantite: 1 }], ...surcharge,
-  });
+  }, entetes);
   return { statut: r.status, corps: await r.json() };
 }
 
@@ -112,10 +117,10 @@ export function evenementPaiement(ctx, commandeId, surcharge = {}, type = 'check
   };
 }
 
-export async function creerAppareil(ctx, code = 'EQUIPE-TEST', evenement = 'jam') {
+export async function creerAppareil(ctx, code = 'EQUIPE-TEST', evenement = 'jam', { nomAppareil = 'Tel test', ip = '1.2.3.4' } = {}) {
   ctx.sql.prepare('INSERT INTO codes_equipe (id, evenement_id, code_hash, actif, cree_le) VALUES (?,?,?,1,?)')
-    .run(`c-${evenement}-${code.length}`, evenement, await hacherCode(SECRET_QR, code), '2026-12-01T00:00:00.000Z');
-  const r = await ctx.appel('POST', '/api/entree/connexion', { code, nom_appareil: 'Tel test' }, { 'cf-connecting-ip': '1.2.3.4' });
+    .run(idAleatoire(), evenement, await hacherCode(secretCode(ctx.env), code), '2026-12-01T00:00:00.000Z');
+  const r = await ctx.appel('POST', '/api/entree/connexion', { code, nom_appareil: nomAppareil }, { 'cf-connecting-ip': ip });
   return { statut: r.status, ...(await r.json()) };
 }
 
@@ -128,3 +133,14 @@ export async function commandePayee(ctx, surcharge = {}, idEvt = 'evt_pay') {
 }
 
 export const qrDe = (idBillet) => construireQr(SECRET_QR, idBillet);
+
+export const avancer = (ctx, minutes) => { ctx.horloge.maintenant = new Date(ctx.horloge.maintenant.getTime() + minutes * 60 * 1000); };
+
+/** Fait dire « payé » à Stripe pour la session d'une commande (sans webhook). */
+export function stripeDitPaye(ctx, commandeId, surcharge = {}) {
+  const c = ctx.sql.prepare('SELECT * FROM commandes WHERE id = ?').get(commandeId);
+  ctx.stripe.sessions.set(c.stripe_session_id, {
+    id: c.stripe_session_id, currency: 'eur', amount_total: c.total_centimes, payment_status: 'paid',
+    payment_intent: `pi_${commandeId.slice(0, 6)}`, livemode: false, metadata: { commande_id: c.id }, ...surcharge,
+  });
+}

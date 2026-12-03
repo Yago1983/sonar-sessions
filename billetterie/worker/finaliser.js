@@ -2,8 +2,8 @@
 // Tout est IDEMPOTENT : on peut appeler ces fonctions plusieurs fois (webhook rejoué, page de retour,
 // tâche planifiée) sans créer deux jeux de billets ni envoyer deux mails.
 
-import { idAleatoire, iso } from './outils.js';
-import { noter } from './journal.js';
+import { ajouterSecondes, idAleatoire, iso } from './outils.js';
+import { noter, noterUneFois } from './journal.js';
 import { construireMailBillets } from './mail.js';
 
 /** Contrôles de cohérence entre une session Stripe et notre commande. Renvoie null si tout va bien, sinon un code. */
@@ -16,6 +16,10 @@ export function controlerSession(env, session, commande) {
   if (session.metadata?.commande_id !== commande.id) return 'metadata';
   return null;
 }
+
+/** Mail des billets : au plus 5 essais, puis alerte. Un essai « en cours » bloque les autres pendant 15 minutes. */
+export const ESSAIS_MAIL_MAX = 5;
+export const DELAI_REPRISE_MAIL_MINUTES = 15;
 
 export async function chargerCommande(env, id) {
   return env.DB.prepare('SELECT * FROM commandes WHERE id = ?').bind(id).first();
@@ -57,13 +61,17 @@ export async function confirmerPaiement(env, deps, commandeId, paiementId = null
 }
 
 /**
- * Crée les billets (une seule fois) puis envoie le mail (une seule fois).
+ * Crée les billets (une seule fois) puis envoie le mail (une seule fois, au moins une fois).
  * Peut être appelée par le webhook, la page de retour et la tâche planifiée.
+ *  - `finalisee_le` n'est posé que si le nombre de billets créés est égal au nombre de places ; sinon alerte.
+ *  - Mail : au plus ESSAIS_MAIL_MAX essais (puis alerte). Si le Worker s'arrête entre la réservation et l'envoi,
+ *    un nouvel essai est permis après DELAI_REPRISE_MAIL_MINUTES. `mail_envoye_le` n'est posé qu'après un envoi réussi.
+ *    (Si le Worker s'arrête juste APRÈS l'envoi, le mail peut partir deux fois : mieux vaut un doublon qu'un oubli.)
  */
 export async function finaliser(env, deps, commandeId) {
   const maintenant = deps.maintenant();
   const t = iso(maintenant);
-  const c = await chargerCommande(env, commandeId);
+  let c = await chargerCommande(env, commandeId);
   if (!c) return { etat: 'inconnue' };
   if (c.statut !== 'payee') return { etat: c.statut };
 
@@ -83,49 +91,76 @@ export async function finaliser(env, deps, commandeId) {
        SELECT ?, ?, ?, ?, ?, ?, ?, 'valide', ?
        WHERE EXISTS (SELECT 1 FROM commandes WHERE id = ? AND statut = 'payee')`,
     ).bind(idAleatoire(), commandeId, c.evenement_id, i + 1, tarifNom, c.nom, cdParBillet[i], t, commandeId));
+    // La commande n'est « finalisée » que si le nombre de billets créés = le nombre de places payées.
     const marque = env.DB.prepare(
-      "UPDATE commandes SET finalisee_le = ? WHERE id = ? AND finalisee_le IS NULL AND statut = 'payee'",
-    ).bind(t, commandeId);
+      `UPDATE commandes SET finalisee_le = ?
+       WHERE id = ? AND finalisee_le IS NULL AND statut = 'payee'
+         AND (SELECT COUNT(*) FROM billets WHERE commande_id = ?) = places`,
+    ).bind(t, commandeId, commandeId);
     await env.DB.batch([...insertions, marque]);
+    c = await chargerCommande(env, commandeId);
+    if (!c.finalisee_le) {
+      await noterUneFois(env, maintenant, 'alerte', 'paiement_sans_billet', commandeId, 'nombre de billets different du nombre de places');
+      return { etat: 'billets_incomplets' };
+    }
   }
 
-  // Mail : on « réserve » l'envoi par une mise à jour atomique, puis on envoie.
-  // Si l'envoi échoue, on libère la réservation : la tâche planifiée réessaiera.
+  // Mail : on « réserve » l'essai par une mise à jour atomique (compteur + date), puis on envoie.
+  const reprise = iso(ajouterSecondes(maintenant, -DELAI_REPRISE_MAIL_MINUTES * 60));
   const reservationMail = await env.DB.prepare(
-    'UPDATE commandes SET mail_envoye_le = ? WHERE id = ? AND mail_envoye_le IS NULL AND finalisee_le IS NOT NULL',
-  ).bind(t, commandeId).run();
+    `UPDATE commandes SET mail_reserve_le = ?, mail_essais = mail_essais + 1
+     WHERE id = ? AND mail_envoye_le IS NULL AND finalisee_le IS NOT NULL AND mail_essais < ?
+       AND (mail_reserve_le IS NULL OR mail_reserve_le <= ?)`,
+  ).bind(t, commandeId, ESSAIS_MAIL_MAX, reprise).run();
   if (reservationMail.meta.changes === 1) {
     try {
       const { results: billets } = await env.DB.prepare('SELECT id FROM billets WHERE commande_id = ? ORDER BY rang').bind(commandeId).all();
       const evenement = await env.DB.prepare('SELECT * FROM evenements WHERE id = ?').bind(c.evenement_id).first();
       const message = construireMailBillets({ commande: c, evenement, billets, urlBase: (env.SITE_URL || '').replace(/\/$/, '') });
       await deps.mailer.envoyer({ to: c.email, ...message });
+      await env.DB.prepare('UPDATE commandes SET mail_envoye_le = ?, mail_reserve_le = NULL WHERE id = ?').bind(iso(deps.maintenant()), commandeId).run();
     } catch {
-      await env.DB.prepare('UPDATE commandes SET mail_envoye_le = NULL WHERE id = ?').bind(commandeId).run();
-      await noter(env, maintenant, 'erreur', 'mail_echec', commandeId, 'nouvel essai par la tache planifiee');
+      // Échec : on libère l'essai (la tâche planifiée réessaiera), le compteur reste.
+      await env.DB.prepare('UPDATE commandes SET mail_reserve_le = NULL WHERE id = ? AND mail_envoye_le IS NULL').bind(commandeId).run();
+      const apres = await chargerCommande(env, commandeId);
+      await noter(env, maintenant, 'erreur', 'mail_echec', commandeId, `essai ${apres.mail_essais} sur ${ESSAIS_MAIL_MAX}`);
+      if (apres.mail_essais >= ESSAIS_MAIL_MAX) await noterUneFois(env, maintenant, 'alerte', 'mail_abandon', commandeId, 'plafond atteint');
     }
+  } else if (!c.mail_envoye_le && c.mail_essais >= ESSAIS_MAIL_MAX) {
+    await noterUneFois(env, maintenant, 'alerte', 'mail_abandon', commandeId, 'plafond atteint');
   }
   return { etat: 'finalisee' };
 }
 
-/** Si la commande est en attente, demande à Stripe où en est la session (page de retour, tâche planifiée). */
+/**
+ * Demande à Stripe où en est la session d'une commande « en_attente » ou « expiree » (page de retour,
+ * tâche planifiée, rattrapage des paiements tardifs). Si Stripe dit « payé » : on confirme et on finalise.
+ * Renvoie : 'paye' | 'a_rembourser' | 'non_paye' | 'incertain' (Stripe injoignable, paiement différé en cours)
+ *           | 'incoherent' (session payée mais qui ne correspond pas à la commande) | 'ignore'.
+ */
 export async function verifierSessionStripe(env, deps, commande) {
-  if (!commande.stripe_session_id || commande.statut !== 'en_attente') return;
+  if (!commande.stripe_session_id || !['en_attente', 'expiree'].includes(commande.statut)) return 'ignore';
   let session;
   try {
     session = await deps.stripe.recupererSession(env, commande.stripe_session_id);
   } catch {
-    return; // Stripe injoignable : on réessaiera plus tard
+    return 'incertain'; // Stripe injoignable : on réessaiera plus tard
   }
-  if (!session) return;
+  if (!session) return 'non_paye';
   if (session.payment_status === 'paid') {
     const probleme = controlerSession(env, session, commande);
     if (probleme) {
-      await noter(env, deps.maintenant(), 'alerte', 'session_incoherente', commande.id, probleme);
-      return;
+      await noterUneFois(env, deps.maintenant(), 'alerte', 'session_incoherente', commande.id, probleme);
+      return 'incoherent';
     }
     const pi = typeof session.payment_intent === 'string' ? session.payment_intent : session.payment_intent?.id ?? null;
-    await confirmerPaiement(env, deps, commande.id, pi);
-    await finaliser(env, deps, commande.id);
+    const { etat } = await confirmerPaiement(env, deps, commande.id, pi);
+    if (etat === 'payee') {
+      await finaliser(env, deps, commande.id);
+      return 'paye';
+    }
+    return etat; // 'a_rembourser' : alerte déjà notée par confirmerPaiement
   }
+  if (session.status === 'complete') return 'incertain'; // session terminée mais paiement pas encore reçu (paiement différé)
+  return 'non_paye';
 }

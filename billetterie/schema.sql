@@ -48,11 +48,16 @@ CREATE TABLE IF NOT EXISTS commandes (
   expire_le         TEXT NOT NULL,
   cree_le           TEXT NOT NULL,
   payee_le          TEXT,
-  finalisee_le      TEXT,   -- billets créés
-  mail_envoye_le    TEXT    -- mail des billets parti
+  finalisee_le      TEXT,   -- billets créés (posé seulement si le nombre de billets = le nombre de places)
+  mail_envoye_le    TEXT,   -- mail des billets PARTI (posé seulement après un envoi réussi)
+  mail_essais       INTEGER NOT NULL DEFAULT 0,  -- nombre d'essais d'envoi du mail (plafond, puis alerte)
+  mail_reserve_le   TEXT,   -- essai en cours : si le Worker s'arrête, un nouvel essai est permis après un délai
+  ip_hash           TEXT,   -- empreinte (HMAC) de l'adresse IP : limite de paniers ; effacée à l'anonymisation
+  verif_stripe_le   TEXT    -- dernière question posée à Stripe sur une commande expirée (rattrapage des paiements tardifs)
 );
 CREATE INDEX IF NOT EXISTS idx_commandes_jauge ON commandes (evenement_id, statut, expire_le);
 CREATE INDEX IF NOT EXISTS idx_commandes_paiement ON commandes (stripe_paiement_id);
+CREATE INDEX IF NOT EXISTS idx_commandes_ip ON commandes (ip_hash, statut, expire_le);
 
 CREATE TABLE IF NOT EXISTS lignes_commande (
   id                 INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -106,6 +111,7 @@ CREATE TABLE IF NOT EXISTS codes_equipe (
 
 -- billet_id est NULL quand le QR était illisible ou falsifié.
 -- uuid_client est unique : rejouer deux fois le même scan hors-ligne ne crée rien de plus.
+-- mode : 'qr' = QR lu par la caméra ; 'manuel' = billet choisi dans la liste (recherche par nom, sans QR).
 CREATE TABLE IF NOT EXISTS scans (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   billet_id   TEXT,
@@ -113,10 +119,12 @@ CREATE TABLE IF NOT EXISTS scans (
   uuid_client TEXT NOT NULL UNIQUE,
   resultat    TEXT NOT NULL CHECK (resultat IN ('valide','deja_utilise','invalide')),
   scanne_le   TEXT NOT NULL,
-  recu_le     TEXT NOT NULL
+  recu_le     TEXT NOT NULL,
+  mode        TEXT NOT NULL DEFAULT 'qr' CHECK (mode IN ('qr','manuel'))
 );
 
--- Échecs de saisie du code d'équipe : 5 par 15 minutes par adresse (adresse stockée hachée).
+-- Essais de saisie du code d'équipe : 5 par 15 minutes par adresse + une limite globale (adresse stockée hachée).
+-- L'essai est enregistré AVANT la vérification du code ; il est retiré si le code est bon.
 CREATE TABLE IF NOT EXISTS tentatives (
   id      INTEGER PRIMARY KEY AUTOINCREMENT,
   ip_hash TEXT NOT NULL,
@@ -140,5 +148,7 @@ CREATE TABLE IF NOT EXISTS journal (
   niveau      TEXT NOT NULL CHECK (niveau IN ('info','alerte','erreur')),
   evenement   TEXT NOT NULL,
   commande_id TEXT,
-  detail      TEXT
+  detail      TEXT,
+  alerte_envoyee_le TEXT   -- alertes : date d'envoi du mail récapitulatif à l'organisateur (NULL = pas encore envoyée)
 );
+CREATE INDEX IF NOT EXISTS idx_journal_alertes ON journal (alerte_envoyee_le, niveau);

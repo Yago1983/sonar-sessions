@@ -36,7 +36,7 @@ export function creerFauxMailer({ echec = false } = {}) {
   };
 }
 
-function echapperHtml(t) {
+export function echapperHtml(t) {
   return String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 

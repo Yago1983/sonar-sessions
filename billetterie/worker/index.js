@@ -18,7 +18,11 @@ import { construireQr } from './qr.js';
 import { ajouterSecondes, iso, reponseJson } from './outils.js';
 import * as stripe from './stripe.js';
 import { creerMailerBrevo } from './mail.js';
-import { noter } from './journal.js';
+import { noter, noterUneFois } from './journal.js';
+import { envoyerAlertes } from './alertes.js';
+import { nettoyerDonneesPersonnelles } from './rgpd.js';
+import { ESSAIS_MAIL_MAX } from './finaliser.js';
+import { secretQr } from './secrets.js';
 
 /** Dépendances par défaut (les tests les remplacent par des faux : Stripe, e-mail, horloge). */
 export function dependancesParDefaut(env) {
@@ -54,6 +58,7 @@ export async function gerer(request, env, deps) {
     reponse = reponseJson({ erreur: 'Une erreur est survenue. Merci de réessayer.' }, 500);
   }
   for (const [k, v] of Object.entries(cors)) reponse.headers.set(k, v);
+  reponse.headers.set('x-content-type-options', 'nosniff');
   return reponse;
 }
 
@@ -64,13 +69,13 @@ async function router(request, env, deps, chemin) {
   if (m === 'POST' && chemin === '/api/commande') {
     let corps;
     try { corps = await request.json(); } catch { return reponseJson({ erreur: 'Demande invalide.' }, 400); }
-    const res = await creerCommande(env, deps, corps);
+    const res = await creerCommande(env, deps, corps, request);
     return reponseJson(res.corps, res.statut);
   }
   if (m === 'POST' && chemin === '/api/stripe/webhook') return traiterWebhook(request, env, deps);
   if (m === 'POST' && chemin === '/api/entree/connexion') return connexion(request, env, deps);
   if (m === 'POST' && chemin === '/api/entree/scan') return scan(request, env, deps);
-  if (m === 'GET' && chemin === '/api/entree/liste') return liste(request, env);
+  if (m === 'GET' && chemin === '/api/entree/liste') return liste(request, env, deps);
 
   if (m === 'GET' && (r = /^\/api\/evenement\/([A-Za-z0-9_-]{1,64})$/.exec(chemin))) {
     const e = await env.DB.prepare('SELECT id, nom, debut_le, lieu, vente_ouverte, jauge, quota_invites FROM evenements WHERE id = ?').bind(r[1]).first();
@@ -90,8 +95,9 @@ async function router(request, env, deps, chemin) {
     let c = await chargerCommande(env, r[1]);
     if (!c) return reponseJson({ erreur: 'Commande introuvable.' }, 404);
     // Page de retour : si Stripe confirme le paiement, on finalise tout de suite (sans attendre le webhook).
+    // (Après un échec d'envoi du mail, seule la tâche planifiée réessaie : on ne brûle pas les essais à chaque rechargement.)
     if (c.statut === 'en_attente') await verifierSessionStripe(env, deps, c);
-    else if (c.statut === 'payee' && !c.mail_envoye_le) await finaliser(env, deps, c.id);
+    else if (c.statut === 'payee' && (!c.finalisee_le || (!c.mail_envoye_le && c.mail_essais === 0))) await finaliser(env, deps, c.id);
     c = await chargerCommande(env, r[1]);
     const { results: billets } = await env.DB.prepare('SELECT id FROM billets WHERE commande_id = ? ORDER BY rang').bind(c.id).all();
     return reponseJson({ statut: c.statut, billets: billets.map((b) => b.id) });
@@ -108,7 +114,7 @@ async function router(request, env, deps, chemin) {
       id: b.id, nom: b.nom, tarif: b.tarif_nom, cd_a_remettre: b.cd_a_remettre,
       statut: b.statut, utilise: !!b.utilise_le,
       evenement: { nom: b.evenement_nom, debut_le: b.debut_le, lieu: b.lieu },
-      qr: await construireQr(env.QR_SECRET, b.id),
+      qr: await construireQr(secretQr(env), b.id),
       recu: lignes,
     });
   }
@@ -116,23 +122,89 @@ async function router(request, env, deps, chemin) {
   return reponseJson({ erreur: 'Introuvable.' }, 404);
 }
 
-/** Tâche planifiée : expire les paniers, rattrape les paiements ratés, finalise, réessaie les mails. */
+/** Limites d'une exécution de la tâche planifiée (un Worker gratuit n'a droit qu'à ~50 appels sortants par passage). */
+export const MAX_APPELS_STRIPE_PAR_TACHE = 30;
+export const MAX_FINALISATIONS_PAR_TACHE = 10;
+export const HEURES_RATTRAPAGE_PAIEMENT_TARDIF = 24;
+export const MINUTES_ENTRE_VERIFICATIONS_TARDIVES = 60;
+
+/**
+ * Tâche planifiée (toutes les 5 minutes) :
+ *  1. paniers dont l'heure est passée : on interroge Stripe AVANT de les passer en « expirée » (si Stripe dit « payé »,
+ *     on finalise) ;
+ *  2. commandes expirées depuis moins de 24 h : on repasse une fois par heure pour rattraper un paiement tardif
+ *     (si la place a été reprise entre-temps : « a_rembourser » + alerte) ;
+ *  3. paniers encore ouverts depuis plus de 2 minutes : on demande à Stripe si le paiement a eu lieu ;
+ *  4. commandes payées pas encore finalisées / dont le mail n'est pas parti ;
+ *  5. alertes -> e-mail récapitulatif à l'organisateur ; 6. ménage et RGPD.
+ */
 export async function tacheplanifiee(env, deps) {
   const maintenant = deps.maintenant();
   const t = iso(maintenant);
-  // 1. Paniers expirés : la place est libérée.
-  await env.DB.prepare("UPDATE commandes SET statut = 'expiree' WHERE statut = 'en_attente' AND expire_le <= ?").bind(t).run();
-  // 2. Paniers encore ouverts depuis plus de 2 minutes : on demande à Stripe si le paiement a eu lieu.
-  const { results: attente } = await env.DB.prepare(
-    "SELECT * FROM commandes WHERE statut = 'en_attente' AND stripe_session_id IS NOT NULL AND cree_le < ? LIMIT 50",
-  ).bind(iso(ajouterSecondes(maintenant, -120))).all();
-  for (const c of attente) await verifierSessionStripe(env, deps, c);
-  // 3. Commandes payées pas encore finalisées, ou dont le mail n'est pas parti.
+  let appelsStripe = 0;
+  const verifier = async (c) => {
+    appelsStripe++;
+    return verifierSessionStripe(env, deps, c);
+  };
+  const budgetRestant = () => MAX_APPELS_STRIPE_PAR_TACHE - appelsStripe;
+
+  // 1. Paniers périmés : question à Stripe d'abord, « expirée » seulement si Stripe confirme que rien n'a été payé.
+  const { results: perimes } = await env.DB.prepare(
+    "SELECT * FROM commandes WHERE statut = 'en_attente' AND expire_le <= ? ORDER BY expire_le LIMIT ?",
+  ).bind(t, MAX_APPELS_STRIPE_PAR_TACHE).all();
+  const limiteAbandon = iso(ajouterSecondes(maintenant, -HEURES_RATTRAPAGE_PAIEMENT_TARDIF * 3600));
+  for (const c of perimes) {
+    if (!c.stripe_session_id) { // la session n'a jamais été créée : rien à demander à Stripe
+      await env.DB.prepare("UPDATE commandes SET statut = 'expiree' WHERE id = ? AND statut = 'en_attente'").bind(c.id).run();
+      continue;
+    }
+    if (budgetRestant() <= 0) break;
+    const verdict = await verifier(c);
+    // Stripe injoignable ou paiement différé en cours : on attend, sauf si le panier est périmé depuis plus de 24 h.
+    const peutExpirer = verdict === 'non_paye' || ((verdict === 'incertain' || verdict === 'incoherent') && c.expire_le <= limiteAbandon);
+    if (peutExpirer) {
+      await env.DB.prepare("UPDATE commandes SET statut = 'expiree', verif_stripe_le = ? WHERE id = ? AND statut = 'en_attente'").bind(t, c.id).run();
+    }
+  }
+
+  // 2. Paiements tardifs : commandes expirées depuis moins de 24 h, revérifiées au plus une fois par heure.
+  if (budgetRestant() > 0) {
+    const { results: tardives } = await env.DB.prepare(
+      `SELECT * FROM commandes WHERE statut = 'expiree' AND stripe_session_id IS NOT NULL AND expire_le > ?
+         AND (verif_stripe_le IS NULL OR verif_stripe_le <= ?) ORDER BY expire_le DESC LIMIT ?`,
+    ).bind(limiteAbandon, iso(ajouterSecondes(maintenant, -MINUTES_ENTRE_VERIFICATIONS_TARDIVES * 60)), budgetRestant()).all();
+    for (const c of tardives) {
+      await env.DB.prepare('UPDATE commandes SET verif_stripe_le = ? WHERE id = ?').bind(t, c.id).run();
+      await verifier(c);
+    }
+  }
+
+  // 3. Paniers encore ouverts depuis plus de 2 minutes : Stripe a-t-il reçu le paiement ?
+  if (budgetRestant() > 0) {
+    const { results: attente } = await env.DB.prepare(
+      "SELECT * FROM commandes WHERE statut = 'en_attente' AND stripe_session_id IS NOT NULL AND expire_le > ? AND cree_le < ? LIMIT ?",
+    ).bind(t, iso(ajouterSecondes(maintenant, -120)), budgetRestant()).all();
+    for (const c of attente) await verifier(c);
+  }
+
+  // 4. Commandes payées pas encore finalisées, ou dont le mail n'est pas parti (dans la limite des essais).
   const { results: afinir } = await env.DB.prepare(
-    "SELECT id FROM commandes WHERE statut = 'payee' AND (finalisee_le IS NULL OR mail_envoye_le IS NULL) LIMIT 50").all();
+    `SELECT id FROM commandes WHERE statut = 'payee'
+       AND (finalisee_le IS NULL OR (mail_envoye_le IS NULL AND mail_essais < ?)) LIMIT ?`,
+  ).bind(ESSAIS_MAIL_MAX, MAX_FINALISATIONS_PAR_TACHE).all();
   for (const c of afinir) await finaliser(env, deps, c.id);
-  // 4. Ménage : anciennes tentatives de code.
+  // Mails abandonnés (plafond atteint, y compris après des arrêts du Worker) : alerte, une seule fois.
+  const { results: abandonnes } = await env.DB.prepare(
+    `SELECT id FROM commandes WHERE statut = 'payee' AND finalisee_le IS NOT NULL AND mail_envoye_le IS NULL AND mail_essais >= ? LIMIT 20`,
+  ).bind(ESSAIS_MAIL_MAX).all();
+  for (const c of abandonnes) await noterUneFois(env, maintenant, 'alerte', 'mail_abandon', c.id, 'plafond atteint');
+
+  // 5. Les alertes sortent de la base : un e-mail récapitulatif à l'organisateur (variable ALERTE_EMAIL).
+  await envoyerAlertes(env, deps);
+
+  // 6. Ménage : anciennes tentatives de code, puis RGPD (anonymisation, appareils et scans anciens).
   await env.DB.prepare('DELETE FROM tentatives WHERE cree_le < ?').bind(iso(ajouterSecondes(maintenant, -24 * 3600))).run();
+  await nettoyerDonneesPersonnelles(env, maintenant);
 }
 
 export default {
