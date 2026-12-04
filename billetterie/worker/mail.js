@@ -1,22 +1,22 @@
 // Envoi des e-mails derrière une interface remplaçable.
 // Interface : un « mailer » est un objet { envoyer({ to, sujet, texte, html }) } qui renvoie une promesse.
-//  - creerMailerBrevo(env) : vrai envoi via Brevo (clé dans env.BREVO_API_KEY, expéditeur dans env.MAIL_EXPEDITEUR)
+//  - creerMailerResend(env) : vrai envoi via Resend (clé dans env.RESEND_API_KEY, expéditeur dans env.MAIL_EXPEDITEUR)
 //  - creerFauxMailer()      : pour les tests, garde les messages en mémoire, n'envoie rien.
 // Le contenu du mail est construit par construireMailBillets (fonction pure).
 
-export function creerMailerBrevo(env) {
+export function creerMailerResend(env) {
   return {
     async envoyer({ to, sujet, texte, html }) {
-      if (!env.BREVO_API_KEY || !env.MAIL_EXPEDITEUR) throw new Error('mail_non_configure');
-      const r = await fetch('https://api.brevo.com/v3/smtp/email', {
+      if (!env.RESEND_API_KEY || !env.MAIL_EXPEDITEUR) throw new Error('mail_non_configure');
+      const r = await fetch('https://api.resend.com/emails', {
         method: 'POST',
-        headers: { 'api-key': env.BREVO_API_KEY, 'content-type': 'application/json', accept: 'application/json' },
+        headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' },
         body: JSON.stringify({
-          sender: { email: env.MAIL_EXPEDITEUR, name: env.MAIL_NOM_EXPEDITEUR || 'Sonar Sessions' },
-          to: [{ email: to }],
+          from: `${env.MAIL_NOM_EXPEDITEUR || 'Sonar Sessions'} <${env.MAIL_EXPEDITEUR}>`,
+          to: [to],
           subject: sujet,
-          textContent: texte,
-          htmlContent: html,
+          text: texte,
+          html,
         }),
       });
       if (!r.ok) throw new Error('mail_refuse');

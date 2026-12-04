@@ -55,7 +55,7 @@ Pour relancer les tests : ouvrir un terminal dans le dossier `billetterie` puis 
 
 ## Ce qui N'a PAS été testé
 
-- Aucun vrai appel à Stripe, Brevo ou Cloudflare n'a été fait. Les tests utilisent de faux Stripe et de faux e-mails.
+- Aucun vrai appel à Stripe, Resend ou Cloudflare n'a été fait. Les tests utilisent de faux Stripe et de faux e-mails.
 - L'application d'entrée n'a pas été essayée sur un vrai téléphone (caméra, iPhone, mode hors-ligne réel).
   À tester vous-même (voir plus bas).
 - Le vrai format des événements Stripe a été reproduit de mémoire à partir de leur documentation :
@@ -81,8 +81,8 @@ Pour relancer les tests : ouvrir un terminal dans le dossier `billetterie` puis 
    Seul QR_SECRET est obligatoire, mais un secret par usage est plus sûr : posez les trois.
    - `npx wrangler secret put ALERTE_EMAIL` : l'adresse qui reçoit les alertes (voir « Alertes » plus bas). Elle n'est écrite
      dans aucun fichier du dépôt. Sans elle, les alertes restent dans la base et personne n'est prévenu.
-5. E-mails : valider dans Brevo le domaine d'envoi (SPF/DKIM) et l'adresse d'expédition, la renseigner dans
-   `MAIL_EXPEDITEUR` (`wrangler.toml`), puis `npx wrangler secret put BREVO_API_KEY`.
+5. E-mails : valider dans Resend le domaine d'envoi (SPF/DKIM) et l'adresse d'expédition, la renseigner dans
+   `MAIL_EXPEDITEUR` (`wrangler.toml`), puis `npx wrangler secret put RESEND_API_KEY`.
 6. Confirmer la jauge réelle de la jam et le quota d'invités (dans `seed-jam-test.sql` : 60 et 10, valeurs inventées).
 7. Créer les pages légales (conditions de vente, vie privée, mentions légales) : la page de vente pointe vers
    `conditions-de-vente.html`, `vie-privee.html` et `mentions-legales.html`, qui n'existent pas encore.

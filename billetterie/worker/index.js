@@ -17,7 +17,7 @@ import { connexion, liste, scan } from './entree.js';
 import { construireQr } from './qr.js';
 import { ajouterSecondes, iso, reponseJson } from './outils.js';
 import * as stripe from './stripe.js';
-import { creerMailerBrevo } from './mail.js';
+import { creerMailerResend } from './mail.js';
 import { noter, noterUneFois } from './journal.js';
 import { envoyerAlertes } from './alertes.js';
 import { nettoyerDonneesPersonnelles } from './rgpd.js';
@@ -26,7 +26,7 @@ import { secretQr } from './secrets.js';
 
 /** Dépendances par défaut (les tests les remplacent par des faux : Stripe, e-mail, horloge). */
 export function dependancesParDefaut(env) {
-  return { maintenant: () => new Date(), stripe, mailer: creerMailerBrevo(env) };
+  return { maintenant: () => new Date(), stripe, mailer: creerMailerResend(env) };
 }
 
 function entetesCors(request, env) {

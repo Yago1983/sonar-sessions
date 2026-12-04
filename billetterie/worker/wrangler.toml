@@ -1,6 +1,6 @@
 # Configuration du Worker « sonar-billets » (version de test).
 # Aucun secret ici. Les secrets se posent avec « wrangler secret put NOM » (voir LISEZMOI.md) :
-#   QR_SECRET, CODE_SECRET, IP_SECRET, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, BREVO_API_KEY, ALERTE_EMAIL
+#   QR_SECRET, CODE_SECRET, IP_SECRET, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, RESEND_API_KEY, ALERTE_EMAIL
 # (ALERTE_EMAIL = adresse qui reçoit les alertes : un secret, pour ne pas l'écrire dans le dépôt.)
 name = "sonar-billets"
 main = "index.js"
@@ -13,7 +13,7 @@ crons = ["*/5 * * * *"]
 STRIPE_MODE = "test"                               # "test" tant que tout n'est pas validé ; "live" = vrai argent
 SITE_URL = "https://sonarsessions.sonarartists.be" # adresse du site public (liens des mails et retour de paiement)
 ALLOWED_ORIGIN = "https://sonarsessions.sonarartists.be"
-MAIL_EXPEDITEUR = ""                               # adresse d'envoi validée dans Brevo (à remplir par Kevin)
+MAIL_EXPEDITEUR = ""                               # adresse d'envoi sur un domaine validé dans Resend (à remplir)
 MAIL_NOM_EXPEDITEUR = "Sonar Sessions"
 
 [[d1_databases]]
