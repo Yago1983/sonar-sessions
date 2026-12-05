@@ -136,7 +136,7 @@ describe('2. les alertes sortent de D1 par e-mail récapitulatif', () => {
   });
 
   it('sans ALERTE_EMAIL, rien n\'est envoyé ; un code d\'équipe refusé ne déclenche pas de mail', async () => {
-    const sans = creerContexte();
+    const sans = creerContexte({ envSupp: { ALERTE_EMAIL: '' } });
     await envoyerWebhook(sans, { id: 'd1', type: 'charge.dispute.created', livemode: false, data: { object: {} } });
     await tacheplanifiee(sans.env, sans.deps);
     expect(sans.mailer.envoyes).toHaveLength(0);
@@ -527,5 +527,17 @@ describe('points mineurs', () => {
     expect(r.statut).toBe(200);
     expect(ctx.sql.prepare("SELECT commande_id FROM journal WHERE evenement='litige_charge'").get().commande_id).toBe(commandeId);
     expect(ctx.sql.prepare('SELECT statut FROM commandes WHERE id = ?').get(commandeId).statut).toBe('payee');
+  });
+});
+
+describe('vente refusée sans configuration des alertes et des mails', () => {
+  it.each(['ALERTE_EMAIL', 'MAIL_EXPEDITEUR', 'RESEND_API_KEY'])('refuse la commande si %s manque, sans rien créer', async (cle) => {
+    const ctx = creerContexte({ envSupp: { [cle]: '' } });
+    const r = await ctx.appel('POST', '/api/commande', {
+      nom: 'Test', email: 'a@b.be', evenement_id: 'jam', lignes: [{ tarif_id: 'normal', quantite: 1 }],
+    });
+    expect(r.status).toBe(503);
+    const n = ctx.env.DB.brut.prepare('SELECT COUNT(*) AS n FROM commandes').get().n;
+    expect(n).toBe(0);
   });
 });

@@ -71,7 +71,8 @@ export function creerContexte({ jauge = 10, quotaInvites = 0, mode = 'test', env
   const deps = { maintenant: () => new Date(horloge.maintenant), stripe, mailer };
   const env = {
     DB, QR_SECRET: SECRET_QR, STRIPE_WEBHOOK_SECRET: SECRET_WEBHOOK, STRIPE_MODE: mode,
-    SITE_URL: 'https://site.test', ALLOWED_ORIGIN: 'https://site.test', ...envSupp,
+    SITE_URL: 'https://site.test', ALLOWED_ORIGIN: 'https://site.test',
+    ALERTE_EMAIL: 'alerte@test.invalid', MAIL_EXPEDITEUR: 'billets@test.invalid', RESEND_API_KEY: 're_test', ...envSupp,
   };
   DB.brut.exec(`
     INSERT INTO evenements VALUES ('jam','Jam de test','2026-12-10T18:30:00.000Z','Lieu test',${jauge},${quotaInvites},1,'2026-12-01T00:00:00.000Z');

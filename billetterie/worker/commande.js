@@ -72,6 +72,11 @@ export async function creerCommande(env, deps, corps, request = null) {
   if (verif.erreur) return { statut: 400, corps: { erreur: verif.erreur } };
   const { nom, email, evenement_id, quantites, don } = verif.valeurs;
 
+  // Pas de vente tant que les alertes et l'envoi des billets ne sont pas configurés : un paiement sans billet ni alerte serait invisible.
+  if (!env.ALERTE_EMAIL || !env.MAIL_EXPEDITEUR || !env.RESEND_API_KEY) {
+    return { statut: 503, corps: { erreur: MESSAGE_PAIEMENT_INDISPONIBLE } };
+  }
+
   const maintenant = deps.maintenant();
   const ipHash = request ? await empreinteIp(env, request) : null;
   const mode = env.STRIPE_MODE === 'live' ? 'live' : 'test'; // jamais décidé par le navigateur
