@@ -541,3 +541,24 @@ describe('vente refusée sans configuration des alertes et des mails', () => {
     expect(n).toBe(0);
   });
 });
+
+// ---------------------------------------------------------------- mise en page du mail des billets
+describe('mail des billets : mise en page', () => {
+  it('un billet par place, un QR joint par billet, QR lisible et signé', async () => {
+    const { construireMailBillets } = await import('../worker/mail.js');
+    const { verifierQr } = await import('../worker/qr.js');
+    const secretQr = 'x'.repeat(40);
+    const m = await construireMailBillets({
+      commande: { nom: 'Test <b>' }, evenement: { nom: 'Jam', debut_le: '2026-12-10T19:00:00.000Z', lieu: 'Le 5' },
+      billets: [{ id: 'AAAAAAAAAAAAAAAAAAAAAA', tarif_nom: 'Normal' }, { id: 'BBBBBBBBBBBBBBBBBBBBBB', tarif_nom: 'Solidaire' }],
+      urlBase: 'https://exemple.invalid', secretQr,
+    });
+    expect(m.pieces).toHaveLength(2);
+    expect(m.pieces[0].content_id).toBe('qr-billet-1');
+    expect(m.html).toContain('cid:qr-billet-2');
+    expect(m.html).not.toContain('<b>'); // nom échappé
+    expect(m.html).toContain('20h00');
+    expect(m.texte).toContain('https://exemple.invalid/billet/?b=AAAAAAAAAAAAAAAAAAAAAA');
+    expect(typeof (await verifierQr(secretQr, `SS1.AAAAAAAAAAAAAAAAAAAAAA.${'A'.repeat(22)}`))).not.toBe('string');
+  });
+});

@@ -5,6 +5,7 @@
 import { ajouterSecondes, idAleatoire, iso } from './outils.js';
 import { noter, noterUneFois } from './journal.js';
 import { construireMailBillets } from './mail.js';
+import { secretQr } from './secrets.js';
 
 /** Contrôles de cohérence entre une session Stripe et notre commande. Renvoie null si tout va bien, sinon un code. */
 export function controlerSession(env, session, commande) {
@@ -114,9 +115,9 @@ export async function finaliser(env, deps, commandeId) {
   ).bind(t, commandeId, ESSAIS_MAIL_MAX, reprise).run();
   if (reservationMail.meta.changes === 1) {
     try {
-      const { results: billets } = await env.DB.prepare('SELECT id FROM billets WHERE commande_id = ? ORDER BY rang').bind(commandeId).all();
+      const { results: billets } = await env.DB.prepare('SELECT id, tarif_nom, cd_a_remettre FROM billets WHERE commande_id = ? ORDER BY rang').bind(commandeId).all();
       const evenement = await env.DB.prepare('SELECT * FROM evenements WHERE id = ?').bind(c.evenement_id).first();
-      const message = construireMailBillets({ commande: c, evenement, billets, urlBase: (env.SITE_URL || '').replace(/\/$/, '') });
+      const message = await construireMailBillets({ commande: c, evenement, billets, urlBase: (env.SITE_URL || '').replace(/\/$/, ''), secretQr: secretQr(env) });
       await deps.mailer.envoyer({ to: c.email, ...message });
       await env.DB.prepare('UPDATE commandes SET mail_envoye_le = ?, mail_reserve_le = NULL WHERE id = ?').bind(iso(deps.maintenant()), commandeId).run();
     } catch {
