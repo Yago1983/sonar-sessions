@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<title>Administration - Sonar Sessions</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header><h1>Billetterie · Administration</h1><button id="deconnexion" class="petit secondaire" hidden>Se déconnecter</button></header>
+  <div id="message" role="status"></div>
+
+  <section id="vue-connexion" hidden>
+    <p>Entrez le jeton d'administration (il n'est gardé que le temps de cette fenêtre).</p>
+    <form id="form-connexion">
+      <input id="jeton" type="password" autocomplete="off" placeholder="Jeton d'administration" aria-label="Jeton d'administration" required>
+      <button type="submit">Entrer</button>
+    </form>
+  </section>
+
+  <section id="vue-liste" hidden>
+    <h2>Événements</h2>
+    <div id="liste-evenements"></div>
+    <details>
+      <summary>Créer un événement</summary>
+      <form id="form-evenement" class="grille">
+        <label>Identifiant court (sans espace, ex. vipers-2027)<input name="id" required pattern="[A-Za-z0-9_-]{1,64}"></label>
+        <label>Nom<input name="nom" required maxlength="120"></label>
+        <label>Début (heure de Belgique)<input name="debut" type="datetime-local" required></label>
+        <label>Lieu<input name="lieu" maxlength="160"></label>
+        <label>Capacité totale<input name="jauge" type="number" min="1" max="5000" required></label>
+        <label>Places gardées pour les invités<input name="quota" type="number" min="0" value="0" required></label>
+        <button type="submit">Créer (la vente reste fermée)</button>
+      </form>
+    </details>
+  </section>
+
+  <section id="vue-evenement" hidden>
+    <button id="retour" class="petit secondaire">← Tous les événements</button>
+    <h2 id="titre"></h2>
+    <div id="stats" class="stats"></div>
+    <div class="rang"><strong id="etat-vente"></strong><button id="bascule-vente" class="petit"></button></div>
+
+    <h3>Codes d'équipe</h3>
+    <p class="doux">« Scan » : contrôle des billets seulement. « Caisse » : contrôle + vente sur place. Le code n'apparaît qu'une seule fois, à la création.</p>
+    <div class="rang"><button id="code-scan" class="petit">Nouveau code « scan »</button><button id="code-caisse" class="petit">Nouveau code « caisse »</button></div>
+    <div id="code-neuf" hidden></div>
+    <div id="liste-codes"></div>
+
+    <h3>Téléphones connectés</h3>
+    <div id="liste-appareils"></div>
+
+    <h3>Tarifs</h3>
+    <div id="liste-tarifs"></div>
+    <details>
+      <summary>Ajouter un tarif</summary>
+      <form id="form-tarif" class="grille">
+        <label>Identifiant court (ex. vip-normal)<input name="id" required pattern="[A-Za-z0-9_-]{1,64}"></label>
+        <label>Nom affiché<input name="nom" required maxlength="80"></label>
+        <label>Type<select name="type"><option value="billet">Billet</option><option value="cd">CD</option><option value="don">Don libre</option></select></label>
+        <label>Prix TTC en euros (0 pour un don)<input name="prix" type="number" step="0.01" min="0" required></label>
+        <label>TVA<select name="tva"><option value="600">6 % (billets)</option><option value="2100">21 % (CD)</option><option value="0">0 % (don)</option><option value="1200">12 %</option></select></label>
+        <button type="submit">Ajouter</button>
+      </form>
+    </details>
+
+    <h3>Dernières commandes</h3>
+    <div id="liste-commandes"></div>
+  </section>
+</main>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

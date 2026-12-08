@@ -42,7 +42,7 @@ export async function connexion(request, env, deps) {
   if (await compterIp() >= MAX_ECHECS) return trop();
   const ins = await env.DB.prepare('INSERT INTO tentatives (ip_hash, cree_le) VALUES (?,?)').bind(ipHash, iso(maintenant)).run();
   const tentativeId = ins.meta.last_row_id;
-  const { n: total } = await env.DB.prepare('SELECT COUNT(*) AS n FROM tentatives WHERE cree_le > ?').bind(depuis).first();
+  const { n: total } = await env.DB.prepare('SELECT COUNT(*) AS n FROM tentatives WHERE cree_le > ? AND ip_hash NOT LIKE \'adm:%\'').bind(depuis).first();
   if (await compterIp() > MAX_ECHECS || total > MAX_ECHECS_GLOBAL) return trop();
 
   const code = normaliserCode(corps?.code);

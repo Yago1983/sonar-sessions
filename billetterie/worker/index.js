@@ -11,6 +11,7 @@
 //   GET  /api/entree/tarifs           (rôle caisse) tarifs vendables sur place
 //   POST /api/entree/vente            (rôle caisse) crée un paiement sur place (renvoie le lien à afficher en QR)
 //   GET  /api/entree/vente/:id        (rôle caisse) état de ce paiement
+//   /api/admin/...                    administration (ADMIN_TOKEN obligatoire ; 404 s'il n'est pas posé), voir pilotage.js
 // Tâche planifiée (toutes les 5 minutes) : expire les paniers, finalise les commandes payées, réessaie les mails.
 
 import { creerCommande, SQL_PLACE_DISPONIBLE } from './commande.js';
@@ -27,6 +28,7 @@ import { envoyerAlertes } from './alertes.js';
 import { nettoyerDonneesPersonnelles } from './rgpd.js';
 import { ESSAIS_MAIL_MAX } from './finaliser.js';
 import { secretQr } from './secrets.js';
+import { pilotage } from './pilotage.js';
 
 /** Dépendances par défaut (les tests les remplacent par des faux : Stripe, e-mail, horloge). */
 export function dependancesParDefaut(env) {
@@ -70,6 +72,7 @@ async function router(request, env, deps, chemin) {
   const m = request.method;
   let r;
 
+  if (chemin.startsWith('/api/admin/')) return pilotage(request, env, deps, chemin);
   if (m === 'POST' && chemin === '/api/commande') {
     let corps;
     try { corps = await request.json(); } catch { return reponseJson({ erreur: 'Demande invalide.' }, 400); }
