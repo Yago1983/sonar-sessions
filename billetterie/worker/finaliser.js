@@ -106,6 +106,17 @@ export async function finaliser(env, deps, commandeId) {
     }
   }
 
+  // Vente sur place : la personne est déjà à la porte, le billet est validé d'office (le scan est un cas particulier de « utilisé »).
+  // Sans adresse e-mail, il n'y a rien à envoyer : on marque le mail comme « traité » pour que la tâche planifiée ne le réessaie pas.
+  if (c.canal === 'porte') {
+    await env.DB.prepare('UPDATE billets SET utilise_le = ?, utilise_par = ? WHERE commande_id = ? AND utilise_le IS NULL')
+      .bind(t, c.appareil_id, commandeId).run();
+  }
+  if (!c.email && !c.mail_envoye_le) {
+    await env.DB.prepare('UPDATE commandes SET mail_envoye_le = ? WHERE id = ? AND mail_envoye_le IS NULL').bind(t, commandeId).run();
+    return { etat: 'finalisee' };
+  }
+
   // Mail : on « réserve » l'essai par une mise à jour atomique (compteur + date), puis on envoie.
   const reprise = iso(ajouterSecondes(maintenant, -DELAI_REPRISE_MAIL_MINUTES * 60));
   const reservationMail = await env.DB.prepare(

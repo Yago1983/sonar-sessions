@@ -59,10 +59,11 @@ export async function connexion(request, env, deps) {
   const jeton = jetonAleatoire();
   const appareilId = idAleatoire();
   const nomAppareil = String(corps?.nom_appareil ?? 'Téléphone').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 40) || 'Téléphone';
-  await env.DB.prepare('INSERT INTO appareils (id, evenement_id, nom, jeton_hash, cree_le) VALUES (?,?,?,?,?)')
-    .bind(appareilId, ligne.evenement_id, nomAppareil, await sha256Hex(jeton), iso(maintenant)).run();
+  const role = ligne.role === 'caisse' ? 'caisse' : 'scan';
+  await env.DB.prepare('INSERT INTO appareils (id, evenement_id, nom, jeton_hash, cree_le, role) VALUES (?,?,?,?,?,?)')
+    .bind(appareilId, ligne.evenement_id, nomAppareil, await sha256Hex(jeton), iso(maintenant), role).run();
   await noter(env, maintenant, 'info', 'appareil_connecte', null, appareilId);
-  return reponseJson({ jeton, appareil_id: appareilId, evenement });
+  return reponseJson({ jeton, appareil_id: appareilId, evenement, role });
 }
 
 // ---------- Authentification d'un appareil ----------
@@ -73,7 +74,7 @@ export async function authentifierAppareil(request, env, maintenant) {
   const m = /^Bearer ([A-Za-z0-9_-]{20,100})$/.exec(en);
   if (!m) return null;
   const a = await env.DB.prepare(
-    `SELECT a.id, a.evenement_id, a.nom, e.debut_le FROM appareils a
+    `SELECT a.id, a.evenement_id, a.nom, a.role, e.debut_le FROM appareils a
        JOIN evenements e ON e.id = a.evenement_id
       WHERE a.jeton_hash = ? AND a.revoque_le IS NULL
         AND EXISTS (SELECT 1 FROM codes_equipe c WHERE c.evenement_id = a.evenement_id AND c.actif = 1)`,
@@ -81,7 +82,7 @@ export async function authentifierAppareil(request, env, maintenant) {
   if (!a) return null;
   const fin = new Date(a.debut_le).getTime() + HEURES_VALIDITE_JETON * 3600 * 1000;
   if (!(maintenant.getTime() < fin)) return null; // expiré (ou date illisible : par prudence, refusé)
-  return { id: a.id, evenement_id: a.evenement_id, nom: a.nom };
+  return { id: a.id, evenement_id: a.evenement_id, nom: a.nom, role: a.role === 'caisse' ? 'caisse' : 'scan' };
 }
 
 function horodatageClient(valeur, maintenant) {

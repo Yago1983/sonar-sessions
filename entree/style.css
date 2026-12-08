@@ -32,3 +32,10 @@ button.petit { width:auto; padding:10px 14px; font-size:1rem; }
 #resultat-detail, #resultat-sous { font-size:1.2rem; margin:0; color:inherit; opacity:.95; }
 #resultat-cd { background:#fff; color:#000; font-weight:800; font-size:1.6rem; padding:12px 18px; border-radius:12px; }
 #resultat-fermer { margin-top:10px; background:rgba(0,0,0,.28); }
+
+.total { font-size:1.4rem; font-weight:800; color:var(--texte); }
+.ligne-tarif { display:flex; justify-content:space-between; align-items:center; gap:10px; background:var(--carte); border:1px solid var(--ligne); border-radius:12px; padding:10px 14px; margin-bottom:8px; }
+.ligne-tarif strong { display:block; } .ligne-tarif span { color:var(--doux); font-size:.95rem; }
+.pas { display:flex; align-items:center; gap:10px; } .pas button { width:48px; height:48px; padding:0; font-size:1.6rem; } .pas output { min-width:24px; text-align:center; font-size:1.3rem; font-weight:800; }
+#vente-qr { background:#fff; padding:14px; border-radius:14px; align-self:center; width:min(100%,320px); } #vente-qr svg { width:100%; height:auto; display:block; }
+.etat-vente { font-size:1.2rem; font-weight:700; text-align:center; color:var(--texte); } .etat-vente.paye { background:var(--vert); padding:16px; border-radius:12px; } .etat-vente.rate { background:var(--rouge); padding:16px; border-radius:12px; }

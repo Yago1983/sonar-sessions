@@ -118,9 +118,9 @@ export function evenementPaiement(ctx, commandeId, surcharge = {}, type = 'check
   };
 }
 
-export async function creerAppareil(ctx, code = 'EQUIPE-TEST', evenement = 'jam', { nomAppareil = 'Tel test', ip = '1.2.3.4' } = {}) {
-  ctx.sql.prepare('INSERT INTO codes_equipe (id, evenement_id, code_hash, actif, cree_le) VALUES (?,?,?,1,?)')
-    .run(idAleatoire(), evenement, await hacherCode(secretCode(ctx.env), code), '2026-12-01T00:00:00.000Z');
+export async function creerAppareil(ctx, code = 'EQUIPE-TEST', evenement = 'jam', { nomAppareil = 'Tel test', ip = '1.2.3.4', role = 'scan' } = {}) {
+  ctx.sql.prepare('INSERT INTO codes_equipe (id, evenement_id, code_hash, actif, cree_le, role) VALUES (?,?,?,1,?,?)')
+    .run(idAleatoire(), evenement, await hacherCode(secretCode(ctx.env), code), '2026-12-01T00:00:00.000Z', role);
   const r = await ctx.appel('POST', '/api/entree/connexion', { code, nom_appareil: nomAppareil }, { 'cf-connecting-ip': ip });
   return { statut: r.status, ...(await r.json()) };
 }

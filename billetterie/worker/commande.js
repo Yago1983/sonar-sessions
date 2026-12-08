@@ -40,12 +40,13 @@ function nettoyerTexte(t, max) {
  * tarif, des quantités, un don. Aucun prix, aucun mode (test/live) ne vient de lui.
  * Renvoie { erreur } ou { valeurs }.
  */
-export function validerDemande(corps) {
+export function validerDemande(corps, { porte = false } = {}) {
   if (!corps || typeof corps !== 'object') return { erreur: 'Demande invalide.' };
-  const nom = nettoyerTexte(corps.nom, 100);
+  // Vente sur place : nom et e-mail facultatifs (si une adresse est donnée, elle doit être valide : le billet y est envoyé).
+  const nom = nettoyerTexte(corps.nom, 100) || (porte ? 'Vente à la porte' : '');
   const email = nettoyerTexte(corps.email, 200).toLowerCase();
   if (!nom) return { erreur: 'Merci d\'indiquer votre nom.' };
-  if (!REGEX_EMAIL.test(email)) return { erreur: 'Merci d\'indiquer une adresse e-mail valide.' };
+  if (!(porte && !email) && !REGEX_EMAIL.test(email)) return { erreur: 'Merci d\'indiquer une adresse e-mail valide.' };
   if (typeof corps.evenement_id !== 'string' || !corps.evenement_id) return { erreur: 'Événement manquant.' };
   if (!Array.isArray(corps.lignes) || corps.lignes.length === 0 || corps.lignes.length > 10) {
     return { erreur: 'Merci de choisir au moins un billet.' };
@@ -67,8 +68,13 @@ export function validerDemande(corps) {
   return { valeurs: { nom, email, evenement_id: corps.evenement_id, quantites, don } };
 }
 
-export async function creerCommande(env, deps, corps, request = null) {
-  const verif = validerDemande(corps);
+/**
+ * `porte` = { appareil } pour une vente sur place par un appareil « caisse » (rôle vérifié par l'appelant) :
+ * la vente en ligne peut être fermée, nom et e-mail sont facultatifs, la limite de paniers par adresse ne s'applique pas
+ * (toute l'équipe est sur le même wifi) ; la jauge, les prix serveur et la réservation atomique restent identiques.
+ */
+export async function creerCommande(env, deps, corps, request = null, porte = null) {
+  const verif = validerDemande(corps, { porte: !!porte });
   if (verif.erreur) return { statut: 400, corps: { erreur: verif.erreur } };
   const { nom, email, evenement_id, quantites, don } = verif.valeurs;
 
@@ -82,7 +88,7 @@ export async function creerCommande(env, deps, corps, request = null) {
   const mode = env.STRIPE_MODE === 'live' ? 'live' : 'test'; // jamais décidé par le navigateur
 
   const evenement = await env.DB.prepare('SELECT * FROM evenements WHERE id = ?').bind(evenement_id).first();
-  if (!evenement || !evenement.vente_ouverte) {
+  if (!evenement || (!porte && !evenement.vente_ouverte)) {
     return { statut: 409, corps: { erreur: 'La vente en ligne n\'est pas ouverte pour cet événement.' } };
   }
   const { results: tarifs } = await env.DB.prepare(
@@ -130,16 +136,17 @@ export async function creerCommande(env, deps, corps, request = null) {
   // Aucune session Stripe n'est créée dans ce cas.
   // Les lignes sont insérées dans le même lot (transaction) et seulement si la commande existe.
   const reservation = env.DB.prepare(
-    `INSERT INTO commandes (id, evenement_id, statut, nom, email, places, total_centimes, devise, mode, expire_le, cree_le, ip_hash)
-     SELECT ?, ?, 'en_attente', ?, ?, ?, ?, 'eur', ?, ?, ?, ?
-     WHERE (SELECT vente_ouverte FROM evenements WHERE id = ?) = 1 AND ${SQL_PLACE_DISPONIBLE}
+    `INSERT INTO commandes (id, evenement_id, statut, nom, email, places, total_centimes, devise, mode, expire_le, cree_le, ip_hash, canal, appareil_id)
+     SELECT ?, ?, 'en_attente', ?, ?, ?, ?, 'eur', ?, ?, ?, ?, ?, ?
+     WHERE ((SELECT vente_ouverte FROM evenements WHERE id = ?) = 1 OR ? = 1) AND ${SQL_PLACE_DISPONIBLE}
        AND (SELECT COUNT(*) FROM commandes WHERE ip_hash IS ? AND statut = 'en_attente' AND expire_le > ?) < ?
        AND (SELECT COUNT(*) FROM commandes WHERE evenement_id = ? AND statut = 'en_attente' AND expire_le > ?) < ?`,
   ).bind(
-    commandeId, evenement_id, nom, email, places, totalCentimes, mode, iso(expireCommande), t, ipHash,
-    evenement_id,
+    commandeId, evenement_id, nom, email, places, totalCentimes, mode, iso(expireCommande), t, porte ? null : ipHash,
+    porte ? 'porte' : 'en_ligne', porte ? porte.appareil.id : null,
+    evenement_id, porte ? 1 : 0,
     evenement_id, t, places, evenement_id,
-    ipHash, t, MAX_PANIERS_PAR_IP,
+    ipHash, t, porte ? 1000000 : MAX_PANIERS_PAR_IP,
     evenement_id, t, MAX_PANIERS_PAR_EVENEMENT,
   );
   const insertionsLignes = lignes.map((l) => env.DB.prepare(

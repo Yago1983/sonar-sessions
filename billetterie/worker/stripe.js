@@ -50,7 +50,7 @@ export async function creerSessionCheckout(env, { commande, lignes, expiresAt, s
   p.set('success_url', successUrl);
   p.set('cancel_url', cancelUrl);
   p.set('client_reference_id', commande.id);
-  p.set('customer_email', commande.email);
+  if (commande.email) p.set('customer_email', commande.email); // vente sur place : l'e-mail est facultatif
   p.set('metadata[commande_id]', commande.id);
   lignes.forEach((l, i) => {
     p.set(`line_items[${i}][quantity]`, String(l.quantite));

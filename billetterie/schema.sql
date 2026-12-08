@@ -53,7 +53,9 @@ CREATE TABLE IF NOT EXISTS commandes (
   mail_essais       INTEGER NOT NULL DEFAULT 0,  -- nombre d'essais d'envoi du mail (plafond, puis alerte)
   mail_reserve_le   TEXT,   -- essai en cours : si le Worker s'arrête, un nouvel essai est permis après un délai
   ip_hash           TEXT,   -- empreinte (HMAC) de l'adresse IP : limite de paniers ; effacée à l'anonymisation
-  verif_stripe_le   TEXT    -- dernière question posée à Stripe sur une commande expirée (rattrapage des paiements tardifs)
+  verif_stripe_le   TEXT,   -- dernière question posée à Stripe sur une commande expirée (rattrapage des paiements tardifs)
+  canal             TEXT NOT NULL DEFAULT 'en_ligne' CHECK (canal IN ('en_ligne','porte')),  -- 'porte' = vente sur place par un appareil « caisse »
+  appareil_id       TEXT    -- appareil « caisse » qui a vendu (canal 'porte')
 );
 CREATE INDEX IF NOT EXISTS idx_commandes_jauge ON commandes (evenement_id, statut, expire_le);
 CREATE INDEX IF NOT EXISTS idx_commandes_paiement ON commandes (stripe_paiement_id);
@@ -98,7 +100,8 @@ CREATE TABLE IF NOT EXISTS appareils (
   nom          TEXT NOT NULL,
   jeton_hash   TEXT NOT NULL UNIQUE,   -- SHA-256 du jeton ; le jeton lui-même n'est jamais stocké
   cree_le      TEXT NOT NULL,
-  revoque_le   TEXT                    -- pour retirer un téléphone : renseigner cette date
+  revoque_le   TEXT,                   -- pour retirer un téléphone : renseigner cette date
+  role         TEXT NOT NULL DEFAULT 'scan' CHECK (role IN ('scan','caisse'))  -- copié du code d'équipe utilisé
 );
 
 CREATE TABLE IF NOT EXISTS codes_equipe (
@@ -106,7 +109,10 @@ CREATE TABLE IF NOT EXISTS codes_equipe (
   evenement_id TEXT NOT NULL REFERENCES evenements(id),
   code_hash    TEXT NOT NULL UNIQUE,   -- HMAC du code ; le code lui-même n'est jamais stocké
   actif        INTEGER NOT NULL DEFAULT 1 CHECK (actif IN (0,1)),
-  cree_le      TEXT NOT NULL
+  cree_le      TEXT NOT NULL,
+  role         TEXT NOT NULL DEFAULT 'scan' CHECK (role IN ('scan','caisse'))
+  -- scan   : contrôle des billets uniquement (équipe d'entrée, bénévoles partenaires)
+  -- caisse : contrôle + vente sur place par carte / Bancontact (équipe Sonar de confiance)
 );
 
 -- billet_id est NULL quand le QR était illisible ou falsifié.

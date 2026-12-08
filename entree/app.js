@@ -6,7 +6,7 @@
   'use strict';
 
   var API = (window.SS_CONFIG && window.SS_CONFIG.api) || '';
-  var CLE_JETON = 'ss_jeton', CLE_EVENEMENT = 'ss_evenement', CLE_LISTE = 'ss_liste', CLE_FILE = 'ss_file';
+  var CLE_JETON = 'ss_jeton', CLE_EVENEMENT = 'ss_evenement', CLE_LISTE = 'ss_liste', CLE_FILE = 'ss_file', CLE_ROLE = 'ss_role';
 
   var $ = function (id) { return document.getElementById(id); };
   var enLigne = navigator.onLine;
@@ -58,6 +58,7 @@
   function montrer(ecran) {
     $('ecran-connexion').hidden = ecran !== 'connexion';
     $('ecran-scan').hidden = ecran !== 'scan';
+    $('ecran-vente').hidden = ecran !== 'vente';
     if (ecran === 'scan') demarrerCamera();
     else arreterCamera();
   }
@@ -69,6 +70,7 @@
       if (r.statut === 200) {
         ecrire(CLE_JETON, r.data.jeton);
         ecrire(CLE_EVENEMENT, r.data.evenement);
+        ecrire(CLE_ROLE, r.data.role === 'caisse' ? 'caisse' : 'scan');
         $('code').value = '';
         demarrerSession();
       } else if (r.statut === 429) {
@@ -86,7 +88,7 @@
 
   $('bouton-deconnexion').addEventListener('click', function () {
     if (lire(CLE_FILE, []).length && !confirm('Des scans ne sont pas encore envoyés. Quitter quand même ?')) return;
-    [CLE_JETON, CLE_EVENEMENT, CLE_LISTE, CLE_FILE].forEach(function (k) { localStorage.removeItem(k); });
+    [CLE_JETON, CLE_EVENEMENT, CLE_LISTE, CLE_FILE, CLE_ROLE].forEach(function (k) { localStorage.removeItem(k); });
     montrer('connexion');
   });
 
@@ -94,6 +96,7 @@
     var ev = lire(CLE_EVENEMENT, null);
     $('titre-evenement').textContent = ev ? ev.nom : 'Entrée';
     montrer('scan');
+    $('bouton-vendre').hidden = lire(CLE_ROLE, 'scan') !== 'caisse';
     majBandeau();
     rafraichirListe();
     rejouerFile();
@@ -296,6 +299,106 @@
     });
   }
   $('recherche').addEventListener('input', afficherRecherche);
+
+
+  // ---------- vente sur place (rôle « caisse ») ----------
+  // Le serveur recalcule tout : cet écran n'envoie que des identifiants de tarif et des quantités (jamais un prix).
+  var tarifsCaisse = [], quantites = {}, venteEnCours = null, minuteurVente = null;
+  var euros = function (c) { return (c / 100).toFixed(2).replace('.', ',') + ' €'; };
+
+  $('bouton-vendre').addEventListener('click', function () {
+    if (!enLigne) return alert('La vente sur place demande une connexion internet.');
+    quantites = {}; $('vente-email').value = ''; $('vente-erreur').textContent = '';
+    $('vente-choix').hidden = false; $('vente-paiement').hidden = true;
+    montrer('vente');
+    appel('GET', '/api/entree/tarifs').then(function (r) {
+      if (r.statut === 401) return sessionExpiree();
+      if (r.statut !== 200) { $('vente-erreur').textContent = 'Ce code ne permet pas de vendre.'; return; }
+      tarifsCaisse = r.data.tarifs; dessinerTarifs();
+    }, function () { $('vente-erreur').textContent = 'Pas de réseau.'; });
+  });
+  $('vente-retour').addEventListener('click', function () { arreterSuiviVente(); montrer('scan'); });
+
+  function dessinerTarifs() {
+    var zone = $('vente-tarifs'); zone.textContent = '';
+    tarifsCaisse.forEach(function (t) {
+      var ligne = document.createElement('div'); ligne.className = 'ligne-tarif';
+      var g = document.createElement('div');
+      var n = document.createElement('strong'); n.textContent = t.nom;
+      var p = document.createElement('span'); p.textContent = euros(t.prix_centimes);
+      g.appendChild(n); g.appendChild(p);
+      var pas = document.createElement('div'); pas.className = 'pas';
+      var moins = document.createElement('button'); moins.type = 'button'; moins.textContent = '−'; moins.className = 'secondaire';
+      var sortie = document.createElement('output'); sortie.textContent = '0';
+      var plus = document.createElement('button'); plus.type = 'button'; plus.textContent = '+';
+      function maj(delta) {
+        var v = Math.max(0, Math.min(6, (quantites[t.id] || 0) + delta));
+        quantites[t.id] = v; sortie.textContent = String(v); majTotalVente();
+      }
+      moins.addEventListener('click', function () { maj(-1); });
+      plus.addEventListener('click', function () { maj(1); });
+      pas.appendChild(moins); pas.appendChild(sortie); pas.appendChild(plus);
+      ligne.appendChild(g); ligne.appendChild(pas); zone.appendChild(ligne);
+    });
+    majTotalVente();
+  }
+  function majTotalVente() {
+    var total = 0, places = 0;
+    tarifsCaisse.forEach(function (t) {
+      var q = quantites[t.id] || 0; total += q * t.prix_centimes; if (t.type === 'billet') places += q;
+    });
+    $('vente-total').textContent = 'Total : ' + euros(total);   // affichage seulement ; le serveur recalcule
+    $('vente-creer').disabled = places < 1;
+  }
+
+  $('vente-creer').addEventListener('click', function () {
+    var lignes = tarifsCaisse.filter(function (t) { return (quantites[t.id] || 0) > 0; })
+      .map(function (t) { return { tarif_id: t.id, quantite: quantites[t.id] }; });
+    var corps = { lignes: lignes };
+    var mail = $('vente-email').value.trim(); if (mail) corps.email = mail;
+    $('vente-creer').disabled = true; $('vente-erreur').textContent = '';
+    appel('POST', '/api/entree/vente', corps).then(function (r) {
+      if (r.statut === 401) return sessionExpiree();
+      if (r.statut !== 200) {
+        $('vente-erreur').textContent = r.data && r.data.erreur ? r.data.erreur : 'Impossible de créer le paiement.';
+        $('vente-creer').disabled = false; return;
+      }
+      venteEnCours = r.data;
+      $('vente-choix').hidden = true; $('vente-paiement').hidden = false;
+      $('vente-montant').textContent = euros(r.data.total_centimes) + ' · ' + r.data.places + ' place' + (r.data.places > 1 ? 's' : '');
+      var qr = qrcode(0, 'M'); qr.addData(r.data.url_paiement); qr.make();
+      $('vente-qr').innerHTML = qr.createSvgTag({ scalable: true, margin: 0 });
+      var etat = $('vente-etat'); etat.className = 'etat-vente'; etat.textContent = 'En attente du paiement…'; $('vente-annuler').textContent = 'Annuler cette vente';
+      suivreVente();
+    }, function () { $('vente-erreur').textContent = 'Pas de réseau.'; $('vente-creer').disabled = false; });
+  });
+  $('vente-ouvrir').addEventListener('click', function () { if (venteEnCours) window.open(venteEnCours.url_paiement, '_blank', 'noopener'); });
+  $('vente-annuler').addEventListener('click', function () {
+    arreterSuiviVente(); venteEnCours = null; quantites = {}; dessinerTarifs(); $('vente-choix').hidden = false; $('vente-paiement').hidden = true; $('vente-creer').disabled = false; majTotalVente();
+  });
+
+  function arreterSuiviVente() { clearInterval(minuteurVente); minuteurVente = null; }
+  function suivreVente() {
+    arreterSuiviVente();
+    minuteurVente = setInterval(function () {
+      if (!venteEnCours) return;
+      appel('GET', '/api/entree/vente/' + encodeURIComponent(venteEnCours.commande_id)).then(function (r) {
+        if (r.statut !== 200) return;
+        var etat = $('vente-etat');
+        if (r.data.statut === 'payee') {
+          arreterSuiviVente();
+          etat.className = 'etat-vente paye';
+          etat.textContent = 'PAYÉ — ' + r.data.places + ' entrée' + (r.data.places > 1 ? 's' : '') + ' validée' + (r.data.places > 1 ? 's' : '') + '. Le client peut entrer.';
+          if (navigator.vibrate) navigator.vibrate(120);
+          $('vente-annuler').textContent = 'Nouvelle vente';
+        } else if (['expiree', 'echouee', 'a_rembourser', 'remboursee'].indexOf(r.data.statut) !== -1) {
+          arreterSuiviVente();
+          etat.className = 'etat-vente rate';
+          etat.textContent = r.data.statut === 'a_rembourser' ? 'Paiement reçu mais plus de place : prévenez l\'organisateur.' : 'Paiement non abouti. Recommencez la vente.';
+        }
+      }, function () { /* réseau coupé : on réessaie au prochain tour */ });
+    }, 3000);
+  }
 
   // ---------- réseau revenu / parti ----------
   window.addEventListener('online', function () { enLigne = true; majBandeau(); rejouerFile(); rafraichirListe(); });

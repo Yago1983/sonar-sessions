@@ -1,8 +1,8 @@
 // Service worker de l'application d'entrée. Sa portée est limitée au dossier /entree/ (là où il se trouve).
 // Il garde en mémoire les fichiers de l'application pour qu'elle s'ouvre sans réseau.
 // Il ne touche JAMAIS aux appels vers l'API (billets, scans, listes) : ceux-ci sont gérés par app.js.
-const VERSION = 'entree-v1';
-const FICHIERS = ['./', 'index.html', 'app.js', 'style.css', 'config.js', 'lib/jsQR.js', 'manifest.webmanifest', 'icon.svg'];
+const VERSION = 'entree-v2';
+const FICHIERS = ['./', 'index.html', 'app.js', 'style.css', 'config.js', 'lib/jsQR.js', 'lib/qrcode.js', 'manifest.webmanifest', 'icon.svg'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FICHIERS)).then(() => self.skipWaiting()));
