@@ -1,6 +1,6 @@
 // Fabrique l'image PNG d'un QR code (noir sur blanc) pour l'e-mail : les e-mails n'acceptent pas le SVG,
 // et le navigateur de la personne n'est pas là pour dessiner le QR. Aucune donnée personnelle dans l'image.
-import qrcode from 'qrcode-generator';
+import qrcode from './lib/qrcode.mjs';
 
 const TABLE_CRC = (() => {
   const t = new Uint32Array(256);

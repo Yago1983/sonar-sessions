@@ -1,5 +1,6 @@
 import { qrEnPng, versBase64 } from './qrpng.js';
 import { construireQr } from './qr.js';
+import { LOGO_BLANC_PNG_BASE64 } from './assets/logo-blanc.js';
 
 // Envoi des e-mails derrière une interface remplaçable.
 // Interface : un « mailer » est un objet { envoyer({ to, sujet, texte, html }) } qui renvoie une promesse.
@@ -44,10 +45,14 @@ export function echapperHtml(t) {
   return String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-const MAUVE = '#9b62d1';
-const FOND = '#0e0b10';
-const CARTE = '#19141c';
-const POLICE = "'Helvetica Neue',Helvetica,Arial,sans-serif";
+// Gabarit repris de celui des e-mails de la plateforme : bandeau foncé avec logo blanc et mot de catégorie,
+// corps blanc (texte 16 px), encadré crème avec filet à gauche, pied crème. Tableaux de 600 px, styles en ligne.
+const BANDEAU = '#11011C';
+const MAUVE = '#6C199B';
+const CREME = '#F6F3EE';
+const TEXTE = '#1d1a22';
+const DOUX = '#6b6573';
+const POLICE = "Arial,'Helvetica Neue',Helvetica,sans-serif";
 
 function dateLisible(isoDate) {
   const d = new Date(isoDate);
@@ -64,7 +69,7 @@ function dateLisible(isoDate) {
 export async function construireMailBillets({ commande, evenement, billets, urlBase, secretQr }) {
   const quand = dateLisible(evenement.debut_le);
   const total = billets.length;
-  const pieces = [];
+  const pieces = [{ filename: 'logo-sonar-artists.png', content: LOGO_BLANC_PNG_BASE64, content_type: 'image/png', content_id: 'logo-sonar' }];
   const cartes = [];
   for (let i = 0; i < total; i++) {
     const b = billets[i];
@@ -73,32 +78,40 @@ export async function construireMailBillets({ commande, evenement, billets, urlB
     const png = await qrEnPng(await construireQr(secretQr, b.id));
     pieces.push({ filename: `billet-${n}.png`, content: versBase64(png), content_type: 'image/png', content_id: cid });
     const lien = `${urlBase}/billet/?b=${encodeURIComponent(b.id)}`;
-    cartes.push(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${CARTE};border:1px solid #2c2431;margin:0 0 18px 0;">
-<tr><td style="background:${MAUVE};padding:9px 20px;font:700 12px ${POLICE};letter-spacing:2px;text-transform:uppercase;color:#ffffff;">Billet ${n} sur ${total}</td></tr>
-<tr><td style="padding:20px 20px 6px 20px;font-family:${POLICE};color:#f6f3f8;">
-<div style="font-size:22px;line-height:1.25;font-weight:800;">${echapperHtml(evenement.nom)}</div>
-${quand ? `<div style="font-size:15px;margin-top:8px;color:#e4dcea;">${echapperHtml(quand.jour)} · ${echapperHtml(quand.heure)}</div>` : ''}
-${evenement.lieu ? `<div style="font-size:14px;margin-top:3px;color:#a9a0b0;">${echapperHtml(evenement.lieu)}</div>` : ''}
-<div style="font-size:13px;margin-top:12px;color:#a9a0b0;">${echapperHtml(b.tarif_nom || 'Billet')}${b.cd_a_remettre ? ' · CD à retirer à l\'entrée' : ''}</div>
+    cartes.push(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 22px 0;">
+<tr><td style="background:${CREME};border-left:4px solid ${MAUVE};padding:18px 20px;font-family:${POLICE};color:${TEXTE};">
+<div style="font-size:12px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;color:${MAUVE};">Billet ${n} sur ${total}</div>
+<div style="font-size:20px;line-height:1.3;font-weight:700;margin-top:6px;">${echapperHtml(evenement.nom)}</div>
+${quand ? `<div style="font-size:16px;margin-top:8px;">${echapperHtml(quand.jour)}, ${echapperHtml(quand.heure)}</div>` : ''}
+${evenement.lieu ? `<div style="font-size:15px;margin-top:2px;color:${DOUX};">${echapperHtml(evenement.lieu)}</div>` : ''}
+<div style="font-size:14px;margin-top:10px;color:${DOUX};">${echapperHtml(b.tarif_nom || 'Billet')}${b.cd_a_remettre ? ' · CD à retirer à l\'entrée' : ''}</div>
 </td></tr>
-<tr><td align="center" style="padding:14px 20px 8px 20px;">
-<table role="presentation" cellpadding="0" cellspacing="0" style="background:#ffffff;"><tr><td style="padding:10px;"><img src="cid:${cid}" width="220" height="220" alt="QR code du billet ${n}" style="display:block;width:220px;height:220px;"></td></tr></table>
+<tr><td align="center" style="padding:18px 0 4px 0;">
+<table role="presentation" cellpadding="0" cellspacing="0" style="background:#ffffff;border:1px solid #d9d3dd;"><tr><td style="padding:10px;"><img src="cid:${cid}" width="220" height="220" alt="QR code du billet ${n}" style="display:block;width:220px;height:220px;"></td></tr></table>
 </td></tr>
-<tr><td align="center" style="padding:6px 20px 20px 20px;font:13px/1.5 ${POLICE};color:#a9a0b0;">À présenter à l'entrée, sur téléphone ou imprimé.<br>
-<a href="${echapperHtml(lien)}" style="color:#c9a2ee;">Ouvrir ce billet sur le web</a></td></tr>
+<tr><td align="center" style="padding:8px 0 0 0;font:14px/1.5 ${POLICE};color:${DOUX};">À présenter à l'entrée, sur téléphone ou imprimé.<br>
+<a href="${echapperHtml(lien)}" style="color:${MAUVE};">Ouvrir ce billet sur le web</a></td></tr>
 </table>`);
   }
-  const html = `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark light"><title>Vos billets - ${echapperHtml(evenement.nom)}</title></head>
-<body style="margin:0;padding:0;background:${FOND};">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${FOND};"><tr><td align="center" style="padding:28px 12px;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;">
-<tr><td style="padding:0 4px 22px 4px;font-family:${POLICE};">
-<div style="font-size:13px;font-weight:700;letter-spacing:5px;text-transform:uppercase;color:${MAUVE};">Sonar Sessions</div>
-<div style="font-size:28px;line-height:1.2;font-weight:800;color:#f6f3f8;margin-top:10px;">Vos billets sont là.</div>
-<div style="font-size:15px;line-height:1.6;color:#cfc6d6;margin-top:12px;">Bonjour ${echapperHtml(commande.nom)}, votre commande est confirmée. ${total > 1 ? `Chaque personne a son propre billet ci-dessous : transférez-lui simplement ce mail.` : 'Votre billet se trouve ci-dessous.'} Les QR codes sont aussi joints à ce mail en images.</div>
+  const html = `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark"><title>Vos billets - ${echapperHtml(evenement.nom)}</title></head>
+<body style="margin:0;padding:0;background:#ebe7ee;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#ebe7ee;"><tr><td align="center" style="padding:24px 10px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;">
+<tr><td style="background:${BANDEAU};padding:22px 28px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+<td align="left"><img src="cid:logo-sonar" width="150" alt="Sonar Artists" style="display:block;width:150px;height:auto;"></td>
+<td align="right" style="font:700 12px ${POLICE};letter-spacing:3px;text-transform:uppercase;color:#ffffff;">Billets</td>
+</tr></table></td></tr>
+<tr><td style="padding:30px 28px 8px 28px;font-family:${POLICE};color:${TEXTE};">
+<div style="font-size:24px;line-height:1.25;font-weight:700;">Vos billets sont prêts</div>
+<div style="font-size:16px;line-height:1.6;margin-top:14px;">Bonjour ${echapperHtml(commande.nom)},<br>votre commande est confirmée. ${total > 1 ? 'Chaque place a son propre billet ci-dessous : vous pouvez transférer ce mail aux personnes qui viennent avec vous.' : 'Votre billet se trouve ci-dessous.'} Les QR codes sont aussi joints à ce mail, en images.</div>
 </td></tr>
-<tr><td>${cartes.join('\n')}</td></tr>
-<tr><td style="padding:10px 4px 0 4px;font:13px/1.6 ${POLICE};color:#8f869a;">Un billet ne peut être scanné qu'une fois : ne le partagez pas sur les réseaux sociaux.<br>Une question ? Répondez à ce mail ou écrivez à sonar@sonar.management.<br><br>Sonar Artists ASBL</td></tr>
+<tr><td style="padding:18px 28px 6px 28px;">${cartes.join('\n')}</td></tr>
+<tr><td style="padding:0 28px 28px 28px;font:14px/1.6 ${POLICE};color:${DOUX};">Chaque billet ne peut être scanné qu'une seule fois : évitez de le publier sur les réseaux sociaux.</td></tr>
+<tr><td style="background:${CREME};padding:20px 28px;font:13px/1.6 ${POLICE};color:${DOUX};">
+<strong style="color:${TEXTE};">Sonar Artists ASBL</strong><br>
+Une question ? Répondez à ce mail ou écrivez à <a href="mailto:info@sonarartists.be" style="color:${MAUVE};">info@sonarartists.be</a>.<br>
+Vous recevez ce message parce qu'un achat de billets a été fait avec cette adresse.
+</td></tr>
 </table></td></tr></table></body></html>`;
   const texte = [
     `Bonjour ${commande.nom},`,
@@ -110,7 +123,7 @@ ${evenement.lieu ? `<div style="font-size:14px;margin-top:3px;color:#a9a0b0;">${
     '',
     ...billets.map((b, i) => `Billet ${i + 1} : ${urlBase}/billet/?b=${encodeURIComponent(b.id)}`),
     '',
-    'À bientôt, l\'équipe Sonar Sessions.',
+    'Sonar Artists ASBL - info@sonarartists.be',
   ].join('\n');
   return { sujet: `Vos billets - ${evenement.nom}`, texte, html, pieces };
 }
