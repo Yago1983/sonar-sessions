@@ -29,7 +29,15 @@ async function appelStripe(env, chemin, { methode = 'GET', corps } = {}) {
     },
     body: corps,
   });
-  if (!reponse.ok) throw new Error('stripe_indisponible'); // détail volontairement perdu : réponse neutre
+  if (!reponse.ok) {
+    // Réponse au client toujours neutre ; mais le journal garde le CODE d'erreur Stripe (jamais la clé) pour pouvoir diagnostiquer.
+    let code = '';
+    try {
+      const e = (await reponse.json()).error || {};
+      code = [e.type, e.code, e.param].filter((x) => typeof x === 'string' && /^[\w.\[\]-]{1,60}$/.test(x)).join('/');
+    } catch { /* corps illisible */ }
+    throw new Error(`stripe_${reponse.status}${code ? ':' + code : ''}`);
+  }
   return reponse.json();
 }
 

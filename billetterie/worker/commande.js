@@ -174,9 +174,9 @@ export async function creerCommande(env, deps, corps, request = null) {
     });
     await env.DB.prepare('UPDATE commandes SET stripe_session_id = ? WHERE id = ?').bind(session.id, commandeId).run();
     return { statut: 200, corps: { commande_id: commandeId, url_paiement: session.url } };
-  } catch {
+  } catch (e) {
     await env.DB.prepare("UPDATE commandes SET statut = 'echouee' WHERE id = ? AND statut = 'en_attente'").bind(commandeId).run();
-    await noter(env, maintenant, 'erreur', 'stripe_creation_session', commandeId, 'echec');
+    await noter(env, maintenant, 'erreur', 'stripe_creation_session', commandeId, String(e && e.message || 'echec').slice(0, 120));
     return { statut: 502, corps: { erreur: MESSAGE_PAIEMENT_INDISPONIBLE } };
   }
 }
