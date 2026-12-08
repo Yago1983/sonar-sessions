@@ -44,8 +44,8 @@ async function appelStripe(env, chemin, { methode = 'GET', corps } = {}) {
 export async function creerSessionCheckout(env, { commande, lignes, expiresAt, successUrl, cancelUrl }) {
   const p = new URLSearchParams();
   p.set('mode', 'payment');
-  p.append('payment_method_types[0]', 'bancontact');
-  p.append('payment_method_types[1]', 'card');
+  // Pas de liste imposée : Stripe propose les moyens de paiement activés dans le tableau de bord (Bancontact, carte…),
+  // ce qui évite un refus si l'un d'eux n'est pas encore activé sur le compte.
   p.set('expires_at', String(Math.floor(expiresAt.getTime() / 1000)));
   p.set('success_url', successUrl);
   p.set('cancel_url', cancelUrl);
