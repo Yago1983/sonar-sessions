@@ -421,5 +421,11 @@
     $('code').value = viaQr[1];
     $('form-connexion').dispatchEvent(new Event('submit', { cancelable: true }));
   }
+  if (viaQr && lire(CLE_JETON, null)) {
+    var info = $('bandeau-conflit');
+    info.hidden = false;
+    info.textContent = 'Ce téléphone est déjà connecté : le nouveau QR a été ignoré. Pour changer de rôle, déconnecte-toi d\'abord. (Touche pour fermer)';
+    info.onclick = function () { info.hidden = true; info.textContent = ''; };
+  }
   majBandeau();
 })();
