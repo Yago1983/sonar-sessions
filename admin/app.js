@@ -1,6 +1,7 @@
 // Page d'administration : aucune donnée n'est écrite dans le HTML par concaténation (tout passe par textContent).
 (() => {
   'use strict';
+  if (window.top !== window.self) { document.documentElement.hidden = true; return; } // jamais dans un cadre d'une autre page
   const API = (window.SS_CONFIG && window.SS_CONFIG.api) || '';
   const CLE = 'ss_admin';
   const $ = (id) => document.getElementById(id);
@@ -125,7 +126,17 @@
     montrer('impression');
   }
 
+  async function telechargerCsv() {
+    let r;
+    try { r = await fetch(`${API}/api/admin/evenement/${encodeURIComponent(evenementCourant)}/export`, { headers: { authorization: 'Bearer ' + jeton() } }); } catch { throw new Error('Impossible de joindre le serveur.'); }
+    if (!r.ok) throw new Error('Export impossible (' + r.status + ').');
+    const url = URL.createObjectURL(await r.blob());
+    const a = el('a', { href: url, download: `ventes-${evenementCourant}.csv` });
+    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+
   // ----- Formulaires -----
+  $('export-csv').addEventListener('click', () => agir(telechargerCsv, 'Fichier téléchargé.'));
   $('liste-secours').addEventListener('click', () => agir(listeSecours));
   $('fermer-impression').addEventListener('click', () => montrer('evenement'));
   $('lancer-impression').addEventListener('click', () => window.print());

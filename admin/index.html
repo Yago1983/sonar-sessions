@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://sonar-billets.plain-brook-0a90.workers.dev http://localhost:* http://127.0.0.1:*; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow">
 <title>Administration - Sonar Sessions</title>
@@ -72,6 +72,10 @@
     <h3>Liste de secours</h3>
     <p class="doux">À imprimer avant la soirée : si le réseau tombe, on coche les noms sur papier.</p>
     <button id="liste-secours" class="petit">Ouvrir la liste imprimable</button>
+
+    <h3>Comptabilité</h3>
+    <p class="doux">Fichier pour le tableur : une ligne par billet, CD ou don, avec TVA. Sans nom ni e-mail.</p>
+    <button id="export-csv" class="petit">Télécharger le CSV des ventes</button>
 
     <h3>Dernières commandes</h3>
     <div id="liste-commandes"></div>
