@@ -10,6 +10,7 @@ import { hacherCode } from './entree.js';
 import { secretCode, secretIp } from './secrets.js';
 import { noter } from './journal.js';
 import { chargerCommande, finaliser } from './finaliser.js';
+import { REQUETE_EXPORT, lignesVersCsv } from './export.js';
 
 export const LONGUEUR_ADMIN_MIN = 32;
 export const MAX_ECHECS_ADMIN = 5;
@@ -85,6 +86,14 @@ export async function pilotage(request, env, deps, chemin) {
         `SELECT id, statut, nom, email, places, total_centimes, canal, cree_le, finalisee_le, mail_envoye_le, mail_essais
            FROM commandes WHERE evenement_id = ? AND statut != 'expiree' ORDER BY cree_le DESC LIMIT 60`, e.id),
     });
+  }
+
+  // Export comptable CSV d'un événement (mêmes colonnes que le script d'export : sans nom ni e-mail).
+  if (m === 'GET' && (r = /^\/api\/admin\/evenement\/([A-Za-z0-9_-]{1,64})\/export$/.exec(chemin))) {
+    const sql = REQUETE_EXPORT.replace("WHERE c.statut IN ('payee','remboursee')", "WHERE c.statut IN ('payee','remboursee') AND c.evenement_id = ?");
+    const { results } = await env.DB.prepare(sql).bind(r[1]).all();
+    return new Response(lignesVersCsv(results), { status: 200, headers: {
+      'content-type': 'text/csv; charset=utf-8', 'cache-control': 'no-store', 'content-disposition': `attachment; filename="ventes-${r[1]}.csv"` } });
   }
 
   // Liste de secours (à imprimer) : tous les billets valides de l'événement, par ordre alphabétique.

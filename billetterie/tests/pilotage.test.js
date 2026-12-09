@@ -129,3 +129,21 @@ describe('liste de secours', () => {
     expect((await ctx.appel('GET', '/api/admin/evenement/jam/liste')).status).toBe(401);
   });
 });
+
+describe('export comptable', () => {
+  it('exporte les lignes payées de l\'événement, sans nom ni e-mail', async () => {
+    const ctx = ctxAdmin();
+    const { corps } = await commander(ctx, { nom: 'Zoé Secrète', email: 'secret@exemple.invalid', lignes: [{ tarif_id: 'normal', quantite: 2 }] });
+    await envoyerWebhook(ctx, evenementPaiement(ctx, corps.commande_id));
+    const r = await ctx.appel('GET', '/api/admin/evenement/jam/export', undefined, adm());
+    expect(r.status).toBe(200);
+    expect(r.headers.get('content-type')).toContain('text/csv');
+    const t = await r.text();
+    expect(t).toContain('Billet normal');
+    expect(t).not.toContain('Secrète');
+    expect(t).not.toContain('secret@');
+    const autre = await (await ctx.appel('GET', '/api/admin/evenement/autre/export', undefined, adm())).text();
+    expect(autre.trim().split('\n')).toHaveLength(1);
+    expect((await ctx.appel('GET', '/api/admin/evenement/jam/export')).status).toBe(401);
+  });
+});
