@@ -87,6 +87,17 @@ export async function pilotage(request, env, deps, chemin) {
     });
   }
 
+  // Liste de secours (à imprimer) : tous les billets valides de l'événement, par ordre alphabétique.
+  if (m === 'GET' && (r = /^\/api\/admin\/evenement\/([A-Za-z0-9_-]{1,64})\/liste$/.exec(chemin))) {
+    const e = await env.DB.prepare('SELECT nom, debut_le, lieu FROM evenements WHERE id = ?').bind(r[1]).first();
+    if (!e) return reponseJson({ erreur: 'Événement introuvable.' }, 404);
+    const { results } = await env.DB.prepare(
+      `SELECT b.id, b.nom, b.tarif_nom, b.cd_a_remettre, b.utilise_le FROM billets b
+         WHERE b.evenement_id = ? AND b.statut = 'valide' ORDER BY b.nom COLLATE NOCASE, b.rang`).bind(r[1]).all();
+    return reponseJson({ evenement: e, imprime_le: iso(maintenant), billets: results.map((b) => ({
+      ref: b.id.slice(0, 6), nom: b.nom, tarif: b.tarif_nom, cd: b.cd_a_remettre, deja_entre: !!b.utilise_le })) });
+  }
+
   if (m !== 'POST') return reponseJson({ erreur: 'Introuvable.' }, 404);
   const corps = await corpsJson(request);
 

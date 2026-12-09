@@ -115,3 +115,17 @@ describe('renvoi du mail', () => {
     expect((await ctx.appel('POST', `/api/admin/commande/${corps.commande_id}/renvoyer-mail`, { email: 'pas-un-mail' }, adm())).status).toBe(400);
   });
 });
+
+describe('liste de secours', () => {
+  it('liste les billets valides par nom, sans identifiant complet', async () => {
+    const ctx = ctxAdmin();
+    const { corps } = await commander(ctx, { nom: 'Zoé Test', lignes: [{ tarif_id: 'normal', quantite: 2 }, { tarif_id: 'cd', quantite: 1 }] });
+    await envoyerWebhook(ctx, evenementPaiement(ctx, corps.commande_id));
+    const r = await (await ctx.appel('GET', '/api/admin/evenement/jam/liste', undefined, adm())).json();
+    expect(r.billets).toHaveLength(2);
+    expect(r.billets[0].ref).toHaveLength(6);
+    expect(r.billets.reduce((n, b) => n + b.cd, 0)).toBe(1);
+    expect((await ctx.appel('GET', '/api/admin/evenement/inconnu/liste', undefined, adm())).status).toBe(404);
+    expect((await ctx.appel('GET', '/api/admin/evenement/jam/liste')).status).toBe(401);
+  });
+});

@@ -69,8 +69,17 @@
       </form>
     </details>
 
+    <h3>Liste de secours</h3>
+    <p class="doux">À imprimer avant la soirée : si le réseau tombe, on coche les noms sur papier.</p>
+    <button id="liste-secours" class="petit">Ouvrir la liste imprimable</button>
+
     <h3>Dernières commandes</h3>
     <div id="liste-commandes"></div>
+  </section>
+  <section id="vue-impression" hidden>
+    <div class="rang noprint"><button id="fermer-impression" class="petit secondaire">← Retour</button><button id="lancer-impression" class="petit">Imprimer</button></div>
+    <h2 id="impr-titre"></h2><p id="impr-info" class="doux"></p>
+    <table id="impr-table"></table>
   </section>
 </main>
 <script src="config.js"></script>
