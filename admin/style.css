@@ -22,3 +22,6 @@ details { background:var(--carte); border:1px solid var(--ligne); border-radius:
 .pastille { display:inline-block; padding:2px 8px; border-radius:99px; font-size:.8rem; font-weight:700; background:var(--ligne); } .pastille.ok { background:var(--vert); } .pastille.non { background:var(--rouge); }
 #message { min-height:1.4em; font-weight:600; } #message.erreur { color:#ff8a87; } #message.ok { color:#7ee0a3; }
 #code-neuf { background:#fff; color:#000; border-radius:12px; padding:16px; text-align:center; } #code-neuf b { display:block; font-size:2rem; letter-spacing:.12em; margin:6px 0; font-family:ui-monospace,Menlo,monospace; }
+
+table { width:100%; border-collapse:collapse; } td, th { border-bottom:1px solid var(--ligne); padding:6px 4px; text-align:left; font-size:.92rem; } .case { width:22px; height:22px; border:2px solid var(--texte); display:inline-block; vertical-align:middle; }
+@media print { body { background:#fff; color:#000; } .noprint, header, #message { display:none !important; } td, th { border-color:#999; } .case { border-color:#000; } .doux { color:#444; } }

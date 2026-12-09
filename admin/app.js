@@ -7,7 +7,7 @@
   let evenementCourant = null;
   const jeton = () => { try { return sessionStorage.getItem(CLE) || ''; } catch { return ''; } };
 
-  const montrer = (vue) => { for (const v of ['connexion', 'liste', 'evenement']) $('vue-' + v).hidden = v !== vue; $('deconnexion').hidden = vue === 'connexion'; };
+  const montrer = (vue) => { for (const v of ['connexion', 'liste', 'evenement', 'impression']) $('vue-' + v).hidden = v !== vue; $('deconnexion').hidden = vue === 'connexion'; };
   const dire = (texte, type = '') => { const m = $('message'); m.textContent = texte; m.className = type; };
   const euros = (c) => (c / 100).toLocaleString('fr-BE', { style: 'currency', currency: 'EUR' });
   const quand = (iso) => iso ? new Date(iso).toLocaleString('fr-BE', { timeZone: 'Europe/Brussels', dateStyle: 'short', timeStyle: 'short' }) : '';
@@ -112,7 +112,19 @@
     await ouvrir(evenementCourant, true);
   }
 
+  async function listeSecours() {
+    const d = await appel('GET', `/api/admin/evenement/${encodeURIComponent(evenementCourant)}/liste`);
+    $('impr-titre').textContent = `${d.evenement.nom} · liste d'entrée`;
+    $('impr-info').textContent = `${d.billets.length} billet(s) · imprimée le ${quand(d.imprime_le)} · à ne pas diffuser`;
+    const t = $('impr-table'); t.replaceChildren(el('tr', {}, ...['Entré', 'Nom', 'Billet', 'CD', 'Réf.'].map((h) => el('th', {}, h))));
+    for (const b of d.billets) t.append(el('tr', {}, el('td', {}, b.deja_entre ? '✔' : el('span', { class: 'case' })), el('td', {}, b.nom), el('td', {}, b.tarif), el('td', {}, b.cd ? 'CD' : ''), el('td', {}, b.ref)));
+    montrer('impression');
+  }
+
   // ----- Formulaires -----
+  $('liste-secours').addEventListener('click', () => agir(listeSecours));
+  $('fermer-impression').addEventListener('click', () => montrer('evenement'));
+  $('lancer-impression').addEventListener('click', () => window.print());
   $('form-connexion').addEventListener('submit', (ev) => {
     ev.preventDefault();
     try { sessionStorage.setItem(CLE, $('jeton').value.trim()); } catch { /* ignoré */ }
