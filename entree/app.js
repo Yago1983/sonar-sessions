@@ -374,6 +374,8 @@
   });
   $('vente-ouvrir').addEventListener('click', function () { if (venteEnCours) window.open(venteEnCours.url_paiement, '_blank', 'noopener'); });
   $('vente-annuler').addEventListener('click', function () {
+    // Annulation côté serveur (le lien de paiement cesse de marcher et la place est libérée) ; si le réseau manque, la vente expirera seule.
+    if (venteEnCours) appel('POST', '/api/entree/vente/' + encodeURIComponent(venteEnCours.commande_id) + '/annuler', {}).then(function () {}, function () {});
     arreterSuiviVente(); venteEnCours = null; quantites = {}; dessinerTarifs(); $('vente-choix').hidden = false; $('vente-paiement').hidden = true; $('vente-creer').disabled = false; majTotalVente();
   });
 

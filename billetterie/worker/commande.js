@@ -139,15 +139,15 @@ export async function creerCommande(env, deps, corps, request = null, porte = nu
     `INSERT INTO commandes (id, evenement_id, statut, nom, email, places, total_centimes, devise, mode, expire_le, cree_le, ip_hash, canal, appareil_id)
      SELECT ?, ?, 'en_attente', ?, ?, ?, ?, 'eur', ?, ?, ?, ?, ?, ?
      WHERE ((SELECT vente_ouverte FROM evenements WHERE id = ?) = 1 OR ? = 1) AND ${SQL_PLACE_DISPONIBLE}
-       AND (SELECT COUNT(*) FROM commandes WHERE ip_hash IS ? AND statut = 'en_attente' AND expire_le > ?) < ?
-       AND (SELECT COUNT(*) FROM commandes WHERE evenement_id = ? AND statut = 'en_attente' AND expire_le > ?) < ?`,
+       AND (SELECT COUNT(*) FROM commandes WHERE ip_hash IS ? AND canal = 'en_ligne' AND statut = 'en_attente' AND expire_le > ?) < ?
+       AND (SELECT COUNT(*) FROM commandes WHERE evenement_id = ? AND canal = 'en_ligne' AND statut = 'en_attente' AND expire_le > ?) < ?`,
   ).bind(
     commandeId, evenement_id, nom, email, places, totalCentimes, mode, iso(expireCommande), t, porte ? null : ipHash,
     porte ? 'porte' : 'en_ligne', porte ? porte.appareil.id : null,
     evenement_id, porte ? 1 : 0,
     evenement_id, t, places, evenement_id,
     ipHash, t, porte ? 1000000 : MAX_PANIERS_PAR_IP,
-    evenement_id, t, MAX_PANIERS_PAR_EVENEMENT,
+    evenement_id, t, porte ? 1000000 : MAX_PANIERS_PAR_EVENEMENT,
   );
   const insertionsLignes = lignes.map((l) => env.DB.prepare(
     `INSERT INTO lignes_commande (commande_id, tarif_id, type, libelle, quantite, prix_unitaire_ttc, total_ttc, taux_tva_bp, total_ht, total_tva)
@@ -160,10 +160,10 @@ export async function creerCommande(env, deps, corps, request = null, porte = nu
   if (resultats[0].meta.changes !== 1) {
     // Refus : trop de paniers ouverts (réponse neutre, sans dire quelle limite) ou plus de place ?
     const { n: parIp } = await env.DB.prepare(
-      "SELECT COUNT(*) AS n FROM commandes WHERE ip_hash IS ? AND statut = 'en_attente' AND expire_le > ?").bind(ipHash, t).first();
+      "SELECT COUNT(*) AS n FROM commandes WHERE ip_hash IS ? AND canal = 'en_ligne' AND statut = 'en_attente' AND expire_le > ?").bind(ipHash, t).first();
     const { n: parEvt } = await env.DB.prepare(
-      "SELECT COUNT(*) AS n FROM commandes WHERE evenement_id = ? AND statut = 'en_attente' AND expire_le > ?").bind(evenement_id, t).first();
-    if (parIp >= MAX_PANIERS_PAR_IP || parEvt >= MAX_PANIERS_PAR_EVENEMENT) {
+      "SELECT COUNT(*) AS n FROM commandes WHERE evenement_id = ? AND canal = 'en_ligne' AND statut = 'en_attente' AND expire_le > ?").bind(evenement_id, t).first();
+    if (!porte && (parIp >= MAX_PANIERS_PAR_IP || parEvt >= MAX_PANIERS_PAR_EVENEMENT)) {
       return { statut: 429, corps: { erreur: MESSAGE_TROP_DE_DEMANDES } };
     }
     return { statut: 409, corps: { erreur: 'Il ne reste pas assez de places pour cette commande.', complet: true } };

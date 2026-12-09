@@ -19,6 +19,7 @@ export function controlerSession(env, session, commande) {
 }
 
 /** Mail des billets : au plus 5 essais, puis alerte. Un essai « en cours » bloque les autres pendant 15 minutes. */
+export const DELAI_VALIDATION_PORTE_MINUTES = 10;
 export const ESSAIS_MAIL_MAX = 5;
 export const DELAI_REPRISE_MAIL_MINUTES = 15;
 
@@ -108,9 +109,15 @@ export async function finaliser(env, deps, commandeId) {
 
   // Vente sur place : la personne est déjà à la porte, le billet est validé d'office (le scan est un cas particulier de « utilisé »).
   // Sans adresse e-mail, il n'y a rien à envoyer : on marque le mail comme « traité » pour que la tâche planifiée ne le réessaie pas.
+  // Seulement si le paiement est arrivé peu après la création : sinon le client est reparti, on garde le billet valable.
   if (c.canal === 'porte') {
-    await env.DB.prepare('UPDATE billets SET utilise_le = ?, utilise_par = ? WHERE commande_id = ? AND utilise_le IS NULL')
-      .bind(t, c.appareil_id, commandeId).run();
+    const delaiMs = new Date(c.payee_le || t).getTime() - new Date(c.cree_le).getTime();
+    if (delaiMs <= DELAI_VALIDATION_PORTE_MINUTES * 60 * 1000) {
+      await env.DB.prepare('UPDATE billets SET utilise_le = ?, utilise_par = ? WHERE commande_id = ? AND utilise_le IS NULL')
+        .bind(t, c.appareil_id, commandeId).run();
+    } else {
+      await noterUneFois(env, maintenant, 'info', 'vente_porte_payee_tard', commandeId, 'billets laissés valables');
+    }
   }
   if (!c.email && !c.mail_envoye_le) {
     await env.DB.prepare('UPDATE commandes SET mail_envoye_le = ? WHERE id = ? AND mail_envoye_le IS NULL').bind(t, commandeId).run();

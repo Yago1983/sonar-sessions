@@ -25,7 +25,7 @@ async function appelStripe(env, chemin, { methode = 'GET', corps } = {}) {
     method: methode,
     headers: {
       authorization: `Bearer ${cle}`,
-      ...(corps ? { 'content-type': 'application/x-www-form-urlencoded' } : {}),
+      ...(corps !== undefined ? { 'content-type': 'application/x-www-form-urlencoded' } : {}),
     },
     body: corps,
   });
@@ -60,6 +60,11 @@ export async function creerSessionCheckout(env, { commande, lignes, expiresAt, s
   });
   const s = await appelStripe(env, '/checkout/sessions', { methode: 'POST', corps: p.toString() });
   return { id: s.id, url: s.url };
+}
+
+/** Annule une session de paiement non payée (le lien cesse de fonctionner). Échoue si elle est déjà payée ou terminée. */
+export async function expirerSession(env, sessionId) {
+  return appelStripe(env, `/checkout/sessions/${encodeURIComponent(sessionId)}/expire`, { methode: 'POST', corps: '' });
 }
 
 export async function recupererSession(env, sessionId) {

@@ -11,6 +11,7 @@
 //   GET  /api/entree/tarifs           (rôle caisse) tarifs vendables sur place
 //   POST /api/entree/vente            (rôle caisse) crée un paiement sur place (renvoie le lien à afficher en QR)
 //   GET  /api/entree/vente/:id        (rôle caisse) état de ce paiement
+//   POST /api/entree/vente/:id/annuler (rôle caisse) annule la vente non payée (le lien de paiement cesse de marcher)
 //   /api/admin/...                    administration (ADMIN_TOKEN obligatoire ; 404 s'il n'est pas posé), voir pilotage.js
 // Tâche planifiée (toutes les 5 minutes) : expire les paniers, finalise les commandes payées, réessaie les mails.
 
@@ -18,7 +19,7 @@ import { creerCommande, SQL_PLACE_DISPONIBLE } from './commande.js';
 import { chargerCommande, finaliser, verifierSessionStripe } from './finaliser.js';
 import { traiterWebhook } from './webhook.js';
 import { connexion, liste, scan } from './entree.js';
-import { etatVente, tarifsCaisse, venteSurPlace } from './caisse.js';
+import { annulerVente, etatVente, tarifsCaisse, venteSurPlace } from './caisse.js';
 import { construireQr } from './qr.js';
 import { ajouterSecondes, iso, reponseJson } from './outils.js';
 import * as stripe from './stripe.js';
@@ -86,6 +87,7 @@ async function router(request, env, deps, chemin) {
   if (m === 'GET' && chemin === '/api/entree/tarifs') return tarifsCaisse(request, env, deps);
   if (m === 'POST' && chemin === '/api/entree/vente') return venteSurPlace(request, env, deps);
   if (m === 'GET' && (r = /^\/api\/entree\/vente\/([A-Za-z0-9_-]{22})$/.exec(chemin))) return etatVente(request, env, deps, r[1]);
+  if (m === 'POST' && (r = /^\/api\/entree\/vente\/([A-Za-z0-9_-]{22})\/annuler$/.exec(chemin))) return annulerVente(request, env, deps, r[1]);
 
   if (m === 'GET' && (r = /^\/api\/evenement\/([A-Za-z0-9_-]{1,64})$/.exec(chemin))) {
     const e = await env.DB.prepare('SELECT id, nom, debut_le, lieu, vente_ouverte, jauge, quota_invites FROM evenements WHERE id = ?').bind(r[1]).first();

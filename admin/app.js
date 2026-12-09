@@ -1,6 +1,7 @@
 // Page d'administration : aucune donnée n'est écrite dans le HTML par concaténation (tout passe par textContent).
 (() => {
   'use strict';
+  if (window.top !== window.self) { document.documentElement.hidden = true; return; } // jamais dans un cadre d'une autre page
   const API = (window.SS_CONFIG && window.SS_CONFIG.api) || '';
   const CLE = 'ss_admin';
   const $ = (id) => document.getElementById(id);

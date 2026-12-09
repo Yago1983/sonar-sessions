@@ -56,6 +56,14 @@ export function fauxStripe() {
       f.creees.push({ id, ...params });
       return { id, url: `https://stripe.test/pay/${id}` };
     },
+    expirees: [],
+    async expirerSession(_env, id) {
+      if (f.echec) throw new Error('stripe_indisponible');
+      const s = f.sessions.get(id);
+      if (s && s.payment_status === 'paid') throw new Error('stripe_400');
+      f.expirees.push(id);
+      return { id, status: 'expired' };
+    },
     async recupererSession(_env, id) {
       return f.sessions.get(id) ?? null;
     },

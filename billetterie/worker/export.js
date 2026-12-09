@@ -3,14 +3,19 @@
 // Commande remboursée : deux lignes. La vente d'origine (statut « payee ») puis une ligne d'annulation
 // aux montants NÉGATIFS (statut « remboursee »), pour que les totaux du tableur soient justes.
 
-export const REQUETE_EXPORT = `
+const BASE_EXPORT = `
 SELECT c.payee_le AS date_paiement, c.id AS commande, e.nom AS evenement, l.libelle, l.type,
        l.quantite, l.prix_unitaire_ttc, l.total_ttc, l.taux_tva_bp, l.total_ht, l.total_tva, c.statut
 FROM lignes_commande l
 JOIN commandes c ON c.id = l.commande_id
 JOIN evenements e ON e.id = c.evenement_id
-WHERE c.statut IN ('payee','remboursee')
+WHERE c.statut IN ('payee','remboursee')`;
+const TRI_EXPORT = `
 ORDER BY c.payee_le, c.id, l.id`;
+export const REQUETE_EXPORT = `${BASE_EXPORT}${TRI_EXPORT}`;
+/** Même export pour un seul événement (un paramètre : l'identifiant de l'événement). */
+export const REQUETE_EXPORT_EVENEMENT = `${BASE_EXPORT}
+  AND c.evenement_id = ?${TRI_EXPORT}`;
 
 const euros = (centimes) => `${centimes < 0 ? '-' : ''}${Math.floor(Math.abs(centimes) / 100)},${String(Math.abs(centimes) % 100).padStart(2, '0')}`;
 

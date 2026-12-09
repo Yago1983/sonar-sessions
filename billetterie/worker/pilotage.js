@@ -10,10 +10,11 @@ import { hacherCode } from './entree.js';
 import { secretCode, secretIp } from './secrets.js';
 import { noter } from './journal.js';
 import { chargerCommande, finaliser } from './finaliser.js';
-import { REQUETE_EXPORT, lignesVersCsv } from './export.js';
+import { REQUETE_EXPORT_EVENEMENT, lignesVersCsv } from './export.js';
 
 export const LONGUEUR_ADMIN_MIN = 32;
 export const MAX_ECHECS_ADMIN = 5;
+export const MAX_ECHECS_ADMIN_GLOBAL = 60;
 export const FENETRE_ADMIN_MINUTES = 15;
 const REGEX_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const REGEX_EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
@@ -27,11 +28,12 @@ async function controlerAcces(request, env, deps) {
   const empreinte = `adm:${versHex(await hmacSha256(secretIp(env), `admin:${ip}`))}`;
   const depuis = iso(ajouterSecondes(maintenant, -FENETRE_ADMIN_MINUTES * 60));
   const { n } = await env.DB.prepare('SELECT COUNT(*) AS n FROM tentatives WHERE ip_hash = ? AND cree_le > ?').bind(empreinte, depuis).first();
-  if (n >= MAX_ECHECS_ADMIN) return reponseJson({ erreur: 'Trop d\'essais. Patientez 15 minutes.' }, 429);
+  const { n: global } = await env.DB.prepare("SELECT COUNT(*) AS n FROM tentatives WHERE ip_hash LIKE 'adm:%' AND cree_le > ?").bind(depuis).first();
+  if (n >= MAX_ECHECS_ADMIN || global >= MAX_ECHECS_ADMIN_GLOBAL) return reponseJson({ erreur: 'Trop d\'essais. Patientez 15 minutes.' }, 429);
   const m = /^Bearer (.{1,200})$/.exec(request.headers.get('authorization') || '');
   if (m && egalTempsConstant(m[1], attendu)) return null;
   await env.DB.prepare('INSERT INTO tentatives (ip_hash, cree_le) VALUES (?,?)').bind(empreinte, iso(maintenant)).run();
-  await noter(env, maintenant, 'alerte', 'admin_refuse');
+  if (n === 0) await noter(env, maintenant, 'alerte', 'admin_refuse'); // une seule trace par adresse et par fenêtre
   return reponseJson({ erreur: 'Accès refusé.' }, 401);
 }
 
@@ -40,21 +42,30 @@ async function corpsJson(request) {
 }
 const texte = (v, max) => String(v ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, max);
 
-async function statistiques(env, evenementId, maintenant) {
-  const vendu = await env.DB.prepare(
-    `SELECT COALESCE(SUM(CASE WHEN canal = 'en_ligne' THEN places END), 0) AS en_ligne,
+/** Statistiques de tous les événements (ou d'un seul) en 4 requêtes, quel que soit leur nombre (limite de requêtes d'un Worker gratuit). */
+async function statistiques(env, maintenant, evenementId = null) {
+  const filtre = evenementId ? ' AND evenement_id = ?' : '';
+  const lier = (st) => (evenementId ? st.bind(evenementId) : st);
+  const lierAvec = (st, ...a) => (evenementId ? st.bind(...a, evenementId) : st.bind(...a));
+  const vendus = await lier(env.DB.prepare(
+    `SELECT evenement_id, COALESCE(SUM(CASE WHEN canal = 'en_ligne' THEN places END), 0) AS en_ligne,
             COALESCE(SUM(CASE WHEN canal = 'porte' THEN places END), 0) AS porte,
             COALESCE(SUM(total_centimes), 0) AS total_centimes, COUNT(*) AS commandes
-       FROM commandes WHERE evenement_id = ? AND statut = 'payee'`).bind(evenementId).first();
-  const entres = await env.DB.prepare(
-    "SELECT COUNT(*) AS n FROM billets WHERE evenement_id = ? AND statut = 'valide' AND utilise_le IS NOT NULL").bind(evenementId).first();
-  const attente = await env.DB.prepare(
-    "SELECT COALESCE(SUM(places), 0) AS n FROM commandes WHERE evenement_id = ? AND statut = 'en_attente' AND expire_le > ?")
-    .bind(evenementId, iso(maintenant)).first();
-  const a_rembourser = await env.DB.prepare("SELECT COUNT(*) AS n FROM commandes WHERE evenement_id = ? AND statut = 'a_rembourser'").bind(evenementId).first();
-  return {
-    vendus_en_ligne: vendu.en_ligne, vendus_porte: vendu.porte, commandes_payees: vendu.commandes,
-    chiffre_centimes: vendu.total_centimes, en_cours_de_paiement: attente.n, entres: entres.n, a_rembourser: a_rembourser.n,
+       FROM commandes WHERE statut = 'payee'${filtre} GROUP BY evenement_id`)).all();
+  const entres = await lier(env.DB.prepare(
+    `SELECT evenement_id, COUNT(*) AS n FROM billets WHERE statut = 'valide' AND utilise_le IS NOT NULL${filtre} GROUP BY evenement_id`)).all();
+  const attente = await lierAvec(env.DB.prepare(
+    `SELECT evenement_id, COALESCE(SUM(places), 0) AS n FROM commandes WHERE statut = 'en_attente' AND expire_le > ?${filtre} GROUP BY evenement_id`), iso(maintenant)).all();
+  const rembourser = await lier(env.DB.prepare(
+    `SELECT evenement_id, COUNT(*) AS n FROM commandes WHERE statut = 'a_rembourser'${filtre} GROUP BY evenement_id`)).all();
+  const par = (res) => new Map(res.results.map((x) => [x.evenement_id, x]));
+  const V = par(vendus); const E = par(entres); const A = par(attente); const R = par(rembourser);
+  return (id) => {
+    const v = V.get(id);
+    return {
+      vendus_en_ligne: v ? v.en_ligne : 0, vendus_porte: v ? v.porte : 0, commandes_payees: v ? v.commandes : 0,
+      chiffre_centimes: v ? v.total_centimes : 0, en_cours_de_paiement: A.get(id)?.n ?? 0, entres: E.get(id)?.n ?? 0, a_rembourser: R.get(id)?.n ?? 0,
+    };
   };
 }
 
@@ -67,9 +78,8 @@ export async function pilotage(request, env, deps, chemin) {
 
   if (m === 'GET' && chemin === '/api/admin/evenements') {
     const { results } = await env.DB.prepare('SELECT id, nom, debut_le, lieu, jauge, quota_invites, vente_ouverte FROM evenements ORDER BY debut_le DESC LIMIT 50').all();
-    const liste = [];
-    for (const e of results) liste.push({ ...e, vente_ouverte: !!e.vente_ouverte, stats: await statistiques(env, e.id, maintenant) });
-    return reponseJson({ evenements: liste });
+    const stats = await statistiques(env, maintenant);
+    return reponseJson({ evenements: results.map((e) => ({ ...e, vente_ouverte: !!e.vente_ouverte, stats: stats(e.id) })) });
   }
 
   if (m === 'GET' && (r = /^\/api\/admin\/evenement\/([A-Za-z0-9_-]{1,64})$/.exec(chemin))) {
@@ -78,7 +88,7 @@ export async function pilotage(request, env, deps, chemin) {
     const q = (sql, ...a) => env.DB.prepare(sql).bind(...a).all().then((x) => x.results);
     return reponseJson({
       evenement: { ...e, vente_ouverte: !!e.vente_ouverte },
-      stats: await statistiques(env, e.id, maintenant),
+      stats: (await statistiques(env, maintenant, e.id))(e.id),
       tarifs: await q('SELECT id, nom, type, prix_centimes, taux_tva_bp, actif FROM tarifs WHERE evenement_id = ? ORDER BY prix_centimes', e.id),
       codes: await q('SELECT id, role, actif, cree_le FROM codes_equipe WHERE evenement_id = ? ORDER BY cree_le DESC', e.id),
       appareils: await q('SELECT id, nom, role, cree_le, revoque_le FROM appareils WHERE evenement_id = ? ORDER BY cree_le DESC LIMIT 50', e.id),
@@ -90,8 +100,7 @@ export async function pilotage(request, env, deps, chemin) {
 
   // Export comptable CSV d'un événement (mêmes colonnes que le script d'export : sans nom ni e-mail).
   if (m === 'GET' && (r = /^\/api\/admin\/evenement\/([A-Za-z0-9_-]{1,64})\/export$/.exec(chemin))) {
-    const sql = REQUETE_EXPORT.replace("WHERE c.statut IN ('payee','remboursee')", "WHERE c.statut IN ('payee','remboursee') AND c.evenement_id = ?");
-    const { results } = await env.DB.prepare(sql).bind(r[1]).all();
+    const { results } = await env.DB.prepare(REQUETE_EXPORT_EVENEMENT).bind(r[1]).all();
     return new Response(lignesVersCsv(results), { status: 200, headers: {
       'content-type': 'text/csv; charset=utf-8', 'cache-control': 'no-store', 'content-disposition': `attachment; filename="ventes-${r[1]}.csv"` } });
   }
@@ -154,6 +163,7 @@ export async function pilotage(request, env, deps, chemin) {
   if ((r = /^\/api\/admin\/tarif\/([A-Za-z0-9_-]{1,64})\/actif$/.exec(chemin))) {
     const res = await env.DB.prepare('UPDATE tarifs SET actif = ? WHERE id = ?').bind(corps.actif === true ? 1 : 0, r[1]).run();
     if (res.meta.changes !== 1) return reponseJson({ erreur: 'Tarif introuvable.' }, 404);
+    await noter(env, maintenant, 'info', corps.actif === true ? 'admin_tarif_remis' : 'admin_tarif_retire', null, r[1]);
     return reponseJson({ ok: true });
   }
 
@@ -189,6 +199,7 @@ export async function pilotage(request, env, deps, chemin) {
     const c = await chargerCommande(env, r[1]);
     if (!c) return reponseJson({ erreur: 'Commande introuvable.' }, 404);
     if (c.statut !== 'payee' || !c.finalisee_le) return reponseJson({ erreur: 'Cette commande n\'est pas payée.' }, 409);
+    if (c.mail_reserve_le && c.mail_reserve_le > iso(ajouterSecondes(maintenant, -15 * 60))) return reponseJson({ erreur: 'Un envoi est déjà en cours. Patientez quelques minutes.' }, 409);
     let email = c.email;
     if (corps.email !== undefined) {
       email = texte(corps.email, 254);

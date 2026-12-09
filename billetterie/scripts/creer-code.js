@@ -15,7 +15,7 @@ const role = ['scan', 'caisse'].includes(reste[0]) ? reste.shift() : 'scan';
 const codeDonne = reste[0];
 const secret = process.env.CODE_SECRET || process.env.QR_SECRET;
 if (!secret || !evenement) {
-  console.error('Usage : CODE_SECRET=... node scripts/creer-code.js <evenement_id> [code]');
+  console.error('Usage : CODE_SECRET=... node scripts/creer-code.js <evenement_id> [scan|caisse] [code]');
   process.exit(1);
 }
 if (!/^[A-Za-z0-9_-]+$/.test(evenement)) {

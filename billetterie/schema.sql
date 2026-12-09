@@ -101,7 +101,8 @@ CREATE TABLE IF NOT EXISTS appareils (
   jeton_hash   TEXT NOT NULL UNIQUE,   -- SHA-256 du jeton ; le jeton lui-même n'est jamais stocké
   cree_le      TEXT NOT NULL,
   revoque_le   TEXT,                   -- pour retirer un téléphone : renseigner cette date
-  role         TEXT NOT NULL DEFAULT 'scan' CHECK (role IN ('scan','caisse'))  -- copié du code d'équipe utilisé
+  role         TEXT NOT NULL DEFAULT 'scan' CHECK (role IN ('scan','caisse')),  -- copié du code d'équipe utilisé
+  code_id      TEXT    -- code d'équipe utilisé pour se connecter : le désactiver coupe CET appareil (NULL = anciens appareils)
 );
 
 CREATE TABLE IF NOT EXISTS codes_equipe (

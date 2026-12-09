@@ -60,8 +60,8 @@ export async function connexion(request, env, deps) {
   const appareilId = idAleatoire();
   const nomAppareil = String(corps?.nom_appareil ?? 'Téléphone').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 40) || 'Téléphone';
   const role = ligne.role === 'caisse' ? 'caisse' : 'scan';
-  await env.DB.prepare('INSERT INTO appareils (id, evenement_id, nom, jeton_hash, cree_le, role) VALUES (?,?,?,?,?,?)')
-    .bind(appareilId, ligne.evenement_id, nomAppareil, await sha256Hex(jeton), iso(maintenant), role).run();
+  await env.DB.prepare('INSERT INTO appareils (id, evenement_id, nom, jeton_hash, cree_le, role, code_id) VALUES (?,?,?,?,?,?,?)')
+    .bind(appareilId, ligne.evenement_id, nomAppareil, await sha256Hex(jeton), iso(maintenant), role, ligne.id).run();
   await noter(env, maintenant, 'info', 'appareil_connecte', null, appareilId);
   return reponseJson({ jeton, appareil_id: appareilId, evenement, role });
 }
@@ -77,7 +77,10 @@ export async function authentifierAppareil(request, env, maintenant) {
     `SELECT a.id, a.evenement_id, a.nom, a.role, e.debut_le FROM appareils a
        JOIN evenements e ON e.id = a.evenement_id
       WHERE a.jeton_hash = ? AND a.revoque_le IS NULL
-        AND EXISTS (SELECT 1 FROM codes_equipe c WHERE c.evenement_id = a.evenement_id AND c.actif = 1)`,
+        AND (
+          (a.code_id IS NOT NULL AND EXISTS (SELECT 1 FROM codes_equipe c WHERE c.id = a.code_id AND c.actif = 1))
+          OR (a.code_id IS NULL AND EXISTS (SELECT 1 FROM codes_equipe c WHERE c.evenement_id = a.evenement_id AND c.actif = 1))
+        )`,
   ).bind(await sha256Hex(m[1])).first();
   if (!a) return null;
   const fin = new Date(a.debut_le).getTime() + HEURES_VALIDITE_JETON * 3600 * 1000;

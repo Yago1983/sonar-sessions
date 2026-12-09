@@ -4,7 +4,7 @@
 import { creerCommande } from './commande.js';
 import { authentifierAppareil } from './entree.js';
 import { chargerCommande, finaliser, verifierSessionStripe } from './finaliser.js';
-import { reponseJson } from './outils.js';
+import { ajouterSecondes, iso, reponseJson } from './outils.js';
 
 async function appareilCaisse(request, env, deps) {
   const appareil = await authentifierAppareil(request, env, deps.maintenant());
@@ -44,11 +44,39 @@ export async function etatVente(request, env, deps, commandeId) {
   // Une caisse ne voit que les ventes sur place de SON événement.
   if (!c || c.canal !== 'porte' || c.evenement_id !== appareil.evenement_id) return reponseJson({ erreur: 'Vente introuvable.' }, 404);
   if (c.statut === 'en_attente') {
-    await verifierSessionStripe(env, deps, c);
-    c = await chargerCommande(env, commandeId);
+    // Le téléphone demande l'état toutes les 3 s : on n'interroge Stripe qu'une fois toutes les 10 s (le webhook fait le reste).
+    const maintenant = deps.maintenant();
+    if (!c.verif_stripe_le || c.verif_stripe_le <= iso(ajouterSecondes(maintenant, -10))) {
+      await env.DB.prepare('UPDATE commandes SET verif_stripe_le = ? WHERE id = ?').bind(iso(maintenant), c.id).run();
+      await verifierSessionStripe(env, deps, c);
+      c = await chargerCommande(env, commandeId);
+    }
   } else if (c.statut === 'payee' && !c.finalisee_le) {
     await finaliser(env, deps, c.id);
     c = await chargerCommande(env, commandeId);
   }
   return reponseJson({ statut: c.statut, places: c.places, total_centimes: c.total_centimes, finalisee: !!c.finalisee_le });
+}
+
+/** « Annuler cette vente » : on coupe le lien de paiement chez Stripe, puis la place est libérée tout de suite. */
+export async function annulerVente(request, env, deps, commandeId) {
+  const { appareil, refus } = await appareilCaisse(request, env, deps);
+  if (refus) return refus;
+  let c = await chargerCommande(env, commandeId);
+  if (!c || c.canal !== 'porte' || c.evenement_id !== appareil.evenement_id) return reponseJson({ erreur: 'Vente introuvable.' }, 404);
+  if (c.statut === 'en_attente' && c.stripe_session_id) {
+    try {
+      await deps.stripe.expirerSession(env, c.stripe_session_id);
+    } catch {
+      // Déjà payée (ou Stripe injoignable) : on vérifie avant de décider.
+      await verifierSessionStripe(env, deps, c);
+      c = await chargerCommande(env, commandeId);
+      if (c.statut === 'en_attente') return reponseJson({ erreur: 'Annulation impossible pour le moment. Réessayez.' }, 502);
+    }
+  }
+  if (c.statut === 'en_attente') {
+    await env.DB.prepare("UPDATE commandes SET statut = 'expiree' WHERE id = ? AND statut = 'en_attente'").bind(c.id).run();
+    c = await chargerCommande(env, commandeId);
+  }
+  return reponseJson({ statut: c.statut });
 }

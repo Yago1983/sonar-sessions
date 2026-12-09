@@ -1,6 +1,6 @@
 // Rôles des appareils (scan / caisse) et vente sur place. Données fictives, faux Stripe, faux mail.
 import { describe, it, expect } from 'vitest';
-import { creerContexte, creerAppareil, envoyerWebhook, evenementPaiement } from './aide.js';
+import { creerContexte, creerAppareil, envoyerWebhook, evenementPaiement, commander, avancer, stripeDitPaye } from './aide.js';
 
 const aut = (jeton) => ({ authorization: `Bearer ${jeton}` });
 const lignes = [{ tarif_id: 'normal', quantite: 2 }, { tarif_id: 'cd', quantite: 1 }];
@@ -106,5 +106,56 @@ describe('vente sur place (caisse)', () => {
       const r = await ctx.appel('POST', '/api/entree/vente', { lignes: [{ tarif_id: 'normal', quantite: 1 }] }, { ...aut(c.jeton), 'cf-connecting-ip': '7.7.7.7' });
       expect(r.status).toBe(200);
     }
+  });
+});
+
+describe('désactiver un code coupe seulement les appareils de CE code', () => {
+  it('code caisse désactivé : l\'appareil caisse est refusé, l\'appareil scan reste accepté', async () => {
+    const ctx = creerContexte();
+    const s = await creerAppareil(ctx, 'CODE-SCAN-0001', 'jam', { role: 'scan', ip: '1.1.1.1' });
+    const c = await creerAppareil(ctx, 'CODE-CAISSE-001', 'jam', { role: 'caisse', ip: '2.2.2.2' });
+    expect((await ctx.appel('GET', '/api/entree/tarifs', undefined, aut(c.jeton))).status).toBe(200);
+    ctx.sql.prepare("UPDATE codes_equipe SET actif = 0 WHERE role = 'caisse'").run();
+    expect((await ctx.appel('GET', '/api/entree/tarifs', undefined, aut(c.jeton))).status).toBe(401);
+    expect((await ctx.appel('GET', '/api/entree/liste', undefined, aut(s.jeton))).status).toBe(200);
+  });
+});
+
+describe('annulation et plafonds en caisse', () => {
+  it('annuler une vente coupe le lien Stripe et libère la place ; une vente déjà payée n\'est pas annulée', async () => {
+    const ctx = creerContexte({ jauge: 6 });
+    const c = await creerAppareil(ctx, 'CODE-CAISSE-001', 'jam', { role: 'caisse' });
+    const v = await (await ctx.appel('POST', '/api/entree/vente', { lignes: [{ tarif_id: 'normal', quantite: 6 }] }, aut(c.jeton))).json();
+    expect((await commander(ctx)).statut).toBe(409); // la salle est réservée
+    const r = await ctx.appel('POST', `/api/entree/vente/${v.commande_id}/annuler`, {}, aut(c.jeton));
+    expect((await r.json()).statut).toBe('expiree');
+    expect(ctx.stripe.expirees).toHaveLength(1);
+    expect((await commander(ctx)).statut).toBe(200); // la place est libre
+    // vente payée entre-temps : l'annulation ne l'annule pas
+    const v2 = await (await ctx.appel('POST', '/api/entree/vente', { lignes: [{ tarif_id: 'normal', quantite: 1 }] }, aut(c.jeton))).json();
+    stripeDitPaye(ctx, v2.commande_id);
+    const r2 = await ctx.appel('POST', `/api/entree/vente/${v2.commande_id}/annuler`, {}, aut(c.jeton));
+    expect((await r2.json()).statut).toBe('payee');
+  });
+
+  it('paiement reçu bien après la création : les billets restent valables (non validés d\'office)', async () => {
+    const ctx = creerContexte();
+    const c = await creerAppareil(ctx, 'CODE-CAISSE-001', 'jam', { role: 'caisse' });
+    const v = await (await ctx.appel('POST', '/api/entree/vente', { lignes: [{ tarif_id: 'normal', quantite: 1 }] }, aut(c.jeton))).json();
+    avancer(ctx, 20);
+    stripeDitPaye(ctx, v.commande_id);
+    await ctx.appel('GET', `/api/entree/vente/${v.commande_id}`, undefined, aut(c.jeton));
+    const b = ctx.sql.prepare('SELECT utilise_le FROM billets WHERE commande_id = ?').get(v.commande_id);
+    expect(b).toBeTruthy();
+    expect(b.utilise_le).toBeNull();
+  });
+
+  it('la vente en ligne (3 paniers par adresse, 40 par événement) ne bloque pas la caisse', async () => {
+    const ctx = creerContexte({ jauge: 100 });
+    for (let i = 0; i < 3; i++) await commander(ctx, {}, { 'cf-connecting-ip': '8.8.8.8' });
+    expect((await commander(ctx, {}, { 'cf-connecting-ip': '8.8.8.8' })).statut).toBe(429);
+    const c = await creerAppareil(ctx, 'CODE-CAISSE-001', 'jam', { role: 'caisse', ip: '8.8.8.8' });
+    const r = await ctx.appel('POST', '/api/entree/vente', { lignes: [{ tarif_id: 'normal', quantite: 1 }] }, { ...aut(c.jeton), 'cf-connecting-ip': '8.8.8.8' });
+    expect(r.status).toBe(200);
   });
 });
