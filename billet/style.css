@@ -20,3 +20,6 @@ button:disabled { opacity:.5; cursor:wait; }
 .erreur { color:var(--rouge); font-weight:600; min-height:1.4em; }
 a { color:#c9a2ee; } [hidden] { display:none !important; }
 .total { font-size:1.3rem; font-weight:800; display:flex; justify-content:space-between; }
+
+button.secondaire { background:transparent; border:2px solid var(--ligne,#333); color:inherit; }
+@media print { body { background:#fff !important; color:#000 !important; } .noprint, #imprimer { display:none !important; } .carte { border:1px solid #999 !important; background:#fff !important; } .doux, p { color:#333 !important; } #qr { margin:0 auto; } }
