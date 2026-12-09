@@ -4,6 +4,7 @@
   var API = window.SS_CONFIG.api;
   var params = new URLSearchParams(location.search);
   var $ = function (id) { return document.getElementById(id); };
+  if ($('imprimer')) $('imprimer').addEventListener('click', function () { window.print(); });
   var euros = function (c) { return (c / 100).toFixed(2).replace('.', ',') + ' €'; };
 
   function erreur(t) { $('erreur').textContent = t; }
