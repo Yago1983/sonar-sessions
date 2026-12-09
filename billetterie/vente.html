@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Billets - Sonar Sessions</title>
+<link rel="stylesheet" href="../billet/style.css">
+</head>
+<body>
+<main>
+  <!-- Page de vente de TEST. Elle n'est PAS reliée à la page publique du site.
+       Les liens légaux ci-dessous pointent vers des pages à créer (textes validés par le juriste). -->
+  <h1 id="titre">Billets</h1>
+  <p id="quand" class="doux"></p>
+  <p id="complet" class="etat mauvais" hidden>Cet événement est complet.</p>
+  <p id="annule" class="etat" hidden>Paiement annulé : aucune somme n'a été prélevée. Vous pouvez recommencer.</p>
+
+  <form id="formulaire" class="carte" novalidate>
+    <label>Votre nom
+      <input id="nom" name="nom" autocomplete="name" maxlength="100" required>
+    </label>
+    <label>Votre adresse e-mail (vos billets y seront envoyés)
+      <input id="email" name="email" type="email" autocomplete="email" maxlength="200" required>
+    </label>
+
+    <fieldset style="border:0;padding:0;margin:0;display:flex;flex-direction:column;gap:8px">
+      <legend style="font-weight:600;margin-bottom:6px">Tarif</legend>
+      <div id="tarifs-billets"></div>
+    </fieldset>
+
+    <label>Nombre de places (6 au maximum)
+      <select id="places"></select>
+    </label>
+
+    <div class="ligne-choix" id="bloc-cd" hidden>
+      <label><input type="checkbox" id="cd"> <span id="cd-libelle"></span></label>
+    </div>
+
+    <label id="bloc-don" hidden>Don libre, facultatif (en euros, 0 si vous ne souhaitez pas donner)
+      <input id="don" type="number" inputmode="decimal" min="0" max="500" step="0.5" value="0">
+    </label>
+
+    <div class="ligne-choix">
+      <label><input type="checkbox" id="accord" required>
+        <span>J'ai lu et j'accepte les <a href="../conditions-de-vente.html" target="_blank" rel="noopener">conditions de vente</a>.
+        Mes données sont traitées selon la <a href="../vie-privee.html" target="_blank" rel="noopener">politique de vie privée</a>.</span></label>
+    </div>
+
+    <div class="total"><span>Total</span><span id="total">0,00 €</span></div>
+    <p class="doux">Le montant exact est confirmé sur la page de paiement sécurisée (Bancontact ou carte).</p>
+    <p id="erreur" class="erreur" role="alert"></p>
+    <button id="payer" type="submit">Payer</button>
+  </form>
+
+  <p class="doux"><a href="../mentions-legales.html" target="_blank" rel="noopener">Mentions légales</a></p>
+</main>
+<script src="../billet/config.js"></script>
+<script src="vente.js"></script>
+</body>
+</html>

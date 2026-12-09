@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self'; manifest-src 'self'; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0e0b10">
+<title>Entrée - Sonar Sessions</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <div id="bandeau-hors-ligne" hidden>HORS LIGNE</div>
+  <div id="bandeau-conflit" hidden></div>
+
+  <!-- Écran 1 : code d'équipe -->
+  <section id="ecran-connexion" hidden>
+    <h1>Contrôle des billets</h1>
+    <p>Entrez le code d'équipe donné par l'organisateur.</p>
+    <form id="form-connexion" style="display:flex;flex-direction:column;gap:12px;margin-top:16px">
+      <input id="code" type="password" autocomplete="off" autocapitalize="characters" placeholder="Code d'équipe" aria-label="Code d'équipe" required>
+      <button type="submit">Entrer</button>
+      <div id="erreur-connexion" class="erreur" role="alert"></div>
+    </form>
+  </section>
+
+  <!-- Écran 2 : scan -->
+  <section id="ecran-scan" hidden style="display:flex;flex-direction:column;gap:14px">
+    <div class="entete">
+      <h1 id="titre-evenement">Entrée</h1>
+      <span class="compteur" id="compteur"></span>
+    </div>
+    <div id="zone-camera">
+      <video id="video" playsinline muted></video>
+      <div id="viseur"></div>
+    </div>
+    <p id="aide-camera">Présentez le QR code du billet devant la caméra.</p>
+    <button id="bouton-camera" class="secondaire" hidden>Démarrer la caméra</button>
+
+    <label for="recherche" style="font-weight:700">Recherche par nom (en secours)</label>
+    <input id="recherche" type="search" placeholder="Nom de la personne" autocomplete="off">
+    <div id="resultats-recherche"></div>
+
+    <button id="bouton-vendre" hidden>Vendre une entrée</button>
+    <button id="bouton-deconnexion" class="secondaire petit" style="align-self:flex-start">Changer de code</button>
+  </section>
+
+  <!-- Écran 3 : vente sur place (rôle « caisse » seulement) -->
+  <section id="ecran-vente" hidden style="display:flex;flex-direction:column;gap:14px">
+    <div class="entete"><h1>Vendre une entrée</h1><button id="vente-retour" class="secondaire petit">Retour</button></div>
+    <div id="vente-choix">
+      <div id="vente-tarifs"></div>
+      <label for="vente-email" style="font-weight:700;margin-top:10px;display:block">E-mail du client (facultatif, pour lui envoyer le billet)</label>
+      <input id="vente-email" type="email" autocomplete="off" inputmode="email" placeholder="client@exemple.be">
+      <p id="vente-total" class="total"></p>
+      <button id="vente-creer" type="button" disabled>Créer le paiement</button>
+    </div>
+    <div id="vente-paiement" hidden>
+      <p id="vente-montant" class="total"></p>
+      <div id="vente-qr"></div>
+      <p>Le client scanne ce code avec son téléphone et paie (Bancontact, carte, Apple Pay, Google Pay).</p>
+      <button id="vente-ouvrir" class="secondaire" type="button">Payer sur ce téléphone (carte)</button>
+      <p id="vente-etat" class="etat-vente">En attente du paiement…</p>
+      <button id="vente-annuler" class="secondaire petit" type="button">Annuler cette vente</button>
+    </div>
+    <div id="vente-erreur" class="erreur" role="alert"></div>
+  </section>
+</main>
+
+<!-- Grand écran de résultat : vert, orange ou rouge -->
+<div id="resultat" role="alert" hidden>
+  <p id="resultat-titre"></p>
+  <p id="resultat-nom"></p>
+  <p id="resultat-detail"></p>
+  <div id="resultat-cd" hidden>CD À REMETTRE</div>
+  <p id="resultat-sous"></p>
+  <button id="resultat-fermer" type="button">Suivant</button>
+</div>
+
+<script src="config.js"></script>
+<script src="lib/jsQR.js"></script>
+<script src="lib/qrcode.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

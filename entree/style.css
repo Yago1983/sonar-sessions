@@ -1,0 +1,41 @@
+:root { --fond:#0e0b10; --carte:#19141c; --ligne:#2c2431; --mauve:#9b62d1; --texte:#f6f3f8; --doux:#a9a0b0;
+  --vert:#1f9d55; --orange:#e08a00; --rouge:#c8302e; }
+* { box-sizing: border-box; }
+html, body { margin:0; height:100%; background:var(--fond); color:var(--texte);
+  font-family:"Montserrat","Helvetica Neue",Arial,sans-serif; -webkit-tap-highlight-color:transparent; }
+main { min-height:100%; display:flex; flex-direction:column; padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom)); gap:14px; }
+h1 { font-size:1.4rem; margin:0; }
+p { margin:0; color:var(--doux); line-height:1.4; }
+[hidden] { display:none !important; }
+input { width:100%; font:inherit; font-size:1.25rem; padding:16px; border-radius:12px; border:2px solid var(--ligne); background:var(--carte); color:var(--texte); }
+input:focus { outline:none; border-color:var(--mauve); }
+button { font:inherit; font-weight:700; font-size:1.2rem; padding:18px; border:0; border-radius:14px; background:var(--mauve); color:#fff; width:100%; cursor:pointer; }
+button.secondaire { background:var(--carte); border:2px solid var(--ligne); }
+button.petit { width:auto; padding:10px 14px; font-size:1rem; }
+.erreur { color:#ff8a87; font-weight:600; min-height:1.4em; }
+#bandeau-hors-ligne { background:var(--orange); color:#000; font-weight:800; text-align:center; padding:10px; border-radius:10px; letter-spacing:.04em; }
+#bandeau-conflit { background:var(--rouge); color:#fff; font-weight:700; padding:10px 12px; border-radius:10px; }
+.entete { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+.compteur { color:var(--doux); font-size:.95rem; }
+#zone-camera { position:relative; border-radius:16px; overflow:hidden; background:#000; aspect-ratio:3/4; max-height:56vh; width:100%; }
+#video { width:100%; height:100%; object-fit:cover; }
+#viseur { position:absolute; inset:18% 14%; border:4px solid rgba(255,255,255,.75); border-radius:18px; pointer-events:none; }
+#resultats-recherche { display:flex; flex-direction:column; gap:8px; }
+.fiche { background:var(--carte); border:1px solid var(--ligne); border-radius:12px; padding:12px 14px; display:flex; justify-content:space-between; align-items:center; gap:10px; }
+.fiche strong { display:block; font-size:1.1rem; }
+.fiche span { color:var(--doux); font-size:.95rem; }
+.fiche .etat-utilise { color:#ffb454; } .fiche .etat-annule, .fiche .etat-rembourse { color:#ff8a87; }
+#resultat { position:fixed; inset:0; z-index:10; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; text-align:center; padding:24px; color:#fff; }
+#resultat.valide { background:var(--vert); } #resultat.deja_utilise { background:var(--orange); color:#000; } #resultat.invalide { background:var(--rouge); }
+#resultat-titre { font-size:3rem; font-weight:800; margin:0; line-height:1.1; }
+#resultat-nom { font-size:1.8rem; font-weight:700; margin:0; }
+#resultat-detail, #resultat-sous { font-size:1.2rem; margin:0; color:inherit; opacity:.95; }
+#resultat-cd { background:#fff; color:#000; font-weight:800; font-size:1.6rem; padding:12px 18px; border-radius:12px; }
+#resultat-fermer { margin-top:10px; background:rgba(0,0,0,.28); }
+
+.total { font-size:1.4rem; font-weight:800; color:var(--texte); }
+.ligne-tarif { display:flex; justify-content:space-between; align-items:center; gap:10px; background:var(--carte); border:1px solid var(--ligne); border-radius:12px; padding:10px 14px; margin-bottom:8px; }
+.ligne-tarif strong { display:block; } .ligne-tarif span { color:var(--doux); font-size:.95rem; }
+.pas { display:flex; align-items:center; gap:10px; } .pas button { width:48px; height:48px; padding:0; font-size:1.6rem; } .pas output { min-width:24px; text-align:center; font-size:1.3rem; font-weight:800; }
+#vente-qr { background:#fff; padding:14px; border-radius:14px; align-self:center; width:min(100%,320px); } #vente-qr svg { width:100%; height:auto; display:block; }
+.etat-vente { font-size:1.2rem; font-weight:700; text-align:center; color:var(--texte); } .etat-vente.paye { background:var(--vert); padding:16px; border-radius:12px; } .etat-vente.rate { background:var(--rouge); padding:16px; border-radius:12px; }
