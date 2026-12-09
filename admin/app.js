@@ -107,7 +107,11 @@
   async function nouveauCode(role) {
     const r = await appel('POST', '/api/admin/code', { evenement: evenementCourant, role });
     const z = $('code-neuf');
-    z.replaceChildren(el('p', {}, `Code « ${r.role} » : notez-le maintenant, il ne sera plus affiché.`), el('b', {}, r.code.replace(/(.{5})/, '$1 ')));
+    const qr = window.qrcode(0, 'M'); qr.addData(`${location.origin}/entree/#c=${r.code}`); qr.make();
+    const consigne = r.role === 'caisse' ? 'Ce QR permet de contrôler ET de vendre sur place : à montrer seulement à l\'équipe de caisse.' : 'Les bénévoles scannent ce QR avec l\'appareil photo de leur téléphone : l\'appli s\'ouvre et se connecte toute seule.';
+    z.replaceChildren(el('p', {}, `Code « ${r.role} » : notez-le maintenant, il ne sera plus affiché.`), el('b', {}, r.code.replace(/(.{5})/, '$1 ')),
+      el('img', { src: qr.createDataURL(6, 4), alt: 'QR de connexion', width: '240', height: '240' }), el('p', {}, consigne),
+      el('button', { type: 'button', class: 'petit secondaire', onclick: () => { z.hidden = true; z.replaceChildren(); } }, 'Cacher ce QR'));
     z.hidden = false;
     await ouvrir(evenementCourant, true);
   }
