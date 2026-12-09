@@ -411,6 +411,13 @@
 
   // ---------- démarrage ----------
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { scope: './' }).catch(function () {});
+  // Connexion par QR : l'adresse contient le code après le « # » (jamais envoyé au serveur). On l'efface tout de suite de la barre d'adresse.
+  var viaQr = /^#c=([A-Za-z0-9]{10,64})$/.exec(location.hash || '');
+  if (viaQr) { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {} }
   if (lire(CLE_JETON, null)) demarrerSession(); else montrer('connexion');
+  if (viaQr && !lire(CLE_JETON, null)) {
+    $('code').value = viaQr[1];
+    $('form-connexion').dispatchEvent(new Event('submit', { cancelable: true }));
+  }
   majBandeau();
 })();
