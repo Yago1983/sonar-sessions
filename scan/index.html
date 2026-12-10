@@ -124,7 +124,7 @@ footer{color:var(--muted);font-size:12px;text-align:center}
   <footer>Sonar Artists ASBL · sonarartists.be</footer>
 </div>
 
-<script src="/events.js?v=20261203-1715"></script>
+<script src="/events.js?v=20261210-1620"></script>
 <script>
 
 const $ = s => document.querySelector(s);
@@ -160,7 +160,7 @@ function render(){
     : `<p class="status">À venir · ${fmt(s.date)}</p>`;
   $("#event").innerHTML = `${status}<p class="serie">Sonar Sessions · ${esc(s.serie)}</p><h1 class="artist">${esc(s.artiste)}</h1>${s.date >= today ? `<p class="infos">${esc(s.lieu)} · ${esc(s.heure)} · ${esc(s.prix)}</p>` : ""}`;
 
-  $("#links").innerHTML = [...liensGroupe(s), ...LIENS.map(l => linkRow(l.label, l.url, l.btn))].join("");
+  $("#links").innerHTML = [...liensGroupe(s), ...(s.liensSuivre || []).map(l => linkRow(l.label, l.url, l.btn)), ...LIENS.map(l => linkRow(l.label, l.url, l.btn))].join("");
 
   $("#don-intro").textContent = s.groupe ? `Ton don va à la session du ${fmt(s.date)} avec ${s.artiste}.` : `Ton don va à la ${s.artiste.toLowerCase()} du ${fmt(s.date)}.`;
   const comm = `DON SONAR SESSIONS ${s.date.slice(8,10)}-${s.date.slice(5,7)} ${s.artiste}`.toUpperCase().slice(0,140);
