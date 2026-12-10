@@ -83,11 +83,11 @@ export function creerContexte({ jauge = 10, quotaInvites = 0, mode = 'test', env
     ALERTE_EMAIL: 'alerte@test.invalid', MAIL_EXPEDITEUR: 'billets@test.invalid', RESEND_API_KEY: 're_test', ...envSupp,
   };
   DB.brut.exec(`
-    INSERT INTO evenements VALUES ('jam','Jam de test','2026-12-10T18:30:00.000Z','Lieu test',${jauge},${quotaInvites},1,'2026-12-01T00:00:00.000Z');
-    INSERT INTO tarifs VALUES ('solidaire','jam','Billet solidaire','billet',1000,600,1);
-    INSERT INTO tarifs VALUES ('normal','jam','Billet normal','billet',1300,600,1);
-    INSERT INTO tarifs VALUES ('cd','jam','CD','cd',1200,2100,1);
-    INSERT INTO tarifs VALUES ('don','jam','Don libre','don',0,0,1);
+    INSERT INTO evenements (id,nom,debut_le,lieu,jauge,quota_invites,vente_ouverte,cree_le) VALUES ('jam','Jam de test','2026-12-10T18:30:00.000Z','Lieu test',${jauge},${quotaInvites},1,'2026-12-01T00:00:00.000Z');
+    INSERT INTO tarifs (id,evenement_id,nom,type,prix_centimes,taux_tva_bp,actif) VALUES ('solidaire','jam','Billet solidaire','billet',1000,600,1);
+    INSERT INTO tarifs (id,evenement_id,nom,type,prix_centimes,taux_tva_bp,actif) VALUES ('normal','jam','Billet normal','billet',1300,600,1);
+    INSERT INTO tarifs (id,evenement_id,nom,type,prix_centimes,taux_tva_bp,actif) VALUES ('cd','jam','CD','cd',1200,2100,1);
+    INSERT INTO tarifs (id,evenement_id,nom,type,prix_centimes,taux_tva_bp,actif) VALUES ('don','jam','Don libre','don',0,0,1);
   `);
   const appel = (methode, chemin, corps, entetes = {}) => gerer(
     new Request(`https://api.test${chemin}`, {

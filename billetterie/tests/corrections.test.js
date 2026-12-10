@@ -455,7 +455,7 @@ describe('points mineurs', () => {
 
   it('billet d\'un autre événement : refusé, sans nom ni tarif', async () => {
     const { ctx, billets, a, envoyer } = await preparer();
-    ctx.sql.exec("INSERT INTO evenements VALUES ('autre','Autre','2027-01-22T19:00:00.000Z','x',10,0,1,'2026-12-01T00:00:00.000Z')");
+    ctx.sql.exec("INSERT INTO evenements (id,nom,debut_le,lieu,jauge,quota_invites,vente_ouverte,cree_le) VALUES ('autre','Autre','2027-01-22T19:00:00.000Z','x',10,0,1,'2026-12-01T00:00:00.000Z')");
     ctx.sql.prepare("UPDATE billets SET evenement_id = 'autre'").run();
     for (const corps of [{ qr: await qrDe(billets[0].id), uuid_client: 'uuid-autre-01' }, { billet_id: billets[0].id, uuid_client: 'uuid-autre-02' }]) {
       const r = await envoyer(a, corps);

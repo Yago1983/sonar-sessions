@@ -11,8 +11,8 @@ p { margin:0; } .doux { color:var(--doux); font-size:.95rem; }
 .etat.mauvais { color:var(--rouge); border-color:var(--rouge); }
 table { width:100%; border-collapse:collapse; font-size:.95rem; } td { padding:6px 0; border-bottom:1px solid var(--ligne); } td:last-child { text-align:right; white-space:nowrap; }
 label { display:flex; flex-direction:column; gap:6px; font-weight:600; }
-input, select { font:inherit; font-size:1.05rem; padding:12px 14px; border-radius:10px; border:2px solid var(--ligne); background:var(--carte); color:var(--texte); width:100%; }
-input:focus, select:focus { outline:none; border-color:var(--mauve); }
+input, select, textarea { font:inherit; font-size:1.05rem; padding:12px 14px; border-radius:10px; border:2px solid var(--ligne); background:var(--carte); color:var(--texte); width:100%; }
+input:focus, select:focus, textarea:focus { outline:none; border-color:var(--mauve); }
 .ligne-choix { display:flex; gap:12px; align-items:center; } .ligne-choix input[type=checkbox], .ligne-choix input[type=radio] { width:24px; height:24px; flex:none; }
 .ligne-choix label { flex-direction:row; align-items:center; gap:10px; font-weight:600; }
 button { font:inherit; font-weight:700; font-size:1.15rem; padding:16px; border:0; border-radius:12px; background:var(--mauve); color:#fff; cursor:pointer; width:100%; }

@@ -15,20 +15,20 @@
 //   /api/admin/...                    administration (ADMIN_TOKEN obligatoire ; 404 s'il n'est pas posé), voir pilotage.js
 // Tâche planifiée (toutes les 5 minutes) : expire les paniers, finalise les commandes payées, réessaie les mails.
 
-import { creerCommande, SQL_PLACE_DISPONIBLE } from './commande.js';
+import { creerCommande, SQL_PLACE_DISPONIBLE, tarifsAccessibles, vendusParTarif, MESSAGE_TROP_DE_DEMANDES } from './commande.js';
 import { chargerCommande, finaliser, verifierSessionStripe } from './finaliser.js';
 import { traiterWebhook } from './webhook.js';
 import { connexion, liste, scan } from './entree.js';
 import { annulerVente, etatVente, tarifsCaisse, venteSurPlace } from './caisse.js';
 import { construireQr } from './qr.js';
-import { ajouterSecondes, iso, reponseJson } from './outils.js';
+import { ajouterSecondes, iso, reponseJson, venteOuverte } from './outils.js';
 import * as stripe from './stripe.js';
 import { creerMailerResend } from './mail.js';
 import { noter, noterUneFois } from './journal.js';
 import { envoyerAlertes } from './alertes.js';
 import { nettoyerDonneesPersonnelles } from './rgpd.js';
 import { ESSAIS_MAIL_MAX } from './finaliser.js';
-import { secretQr } from './secrets.js';
+import { empreinteIp, secretQr } from './secrets.js';
 import { pilotage } from './pilotage.js';
 import { turnstileActif, verifierTurnstile } from './turnstile.js';
 
@@ -43,7 +43,7 @@ function entetesCors(request, env) {
   if (origine && permises.includes(origine)) {
     return {
       'access-control-allow-origin': origine,
-      'access-control-allow-headers': 'content-type, authorization',
+      'access-control-allow-headers': 'content-type, authorization, x-code-acces',
       'access-control-allow-methods': 'GET, POST, OPTIONS',
       vary: 'origin',
     };
@@ -96,16 +96,30 @@ async function router(request, env, deps, chemin) {
   if (m === 'POST' && (r = /^\/api\/entree\/vente\/([A-Za-z0-9_-]{22})\/annuler$/.exec(chemin))) return annulerVente(request, env, deps, r[1]);
 
   if (m === 'GET' && (r = /^\/api\/evenement\/([A-Za-z0-9_-]{1,64})$/.exec(chemin))) {
-    const e = await env.DB.prepare('SELECT id, nom, debut_le, lieu, vente_ouverte, jauge, quota_invites FROM evenements WHERE id = ?').bind(r[1]).first();
+    const e = await env.DB.prepare('SELECT id, nom, debut_le, lieu, vente_ouverte, vente_ouvre_le, vente_ferme_le, jauge, quota_invites FROM evenements WHERE id = ?').bind(r[1]).first();
     if (!e) return reponseJson({ erreur: 'Événement introuvable.' }, 404);
-    const { results } = await env.DB.prepare(
-      'SELECT id, nom, type, prix_centimes FROM tarifs WHERE evenement_id = ? AND actif = 1 ORDER BY prix_centimes').bind(e.id).all();
+    const maintenant = deps.maintenant();
+    const { results: tous } = await env.DB.prepare(
+      'SELECT id, nom, type, prix_centimes, quota, code_acces_hash FROM tarifs WHERE evenement_id = ? AND actif = 1 ORDER BY prix_centimes').bind(e.id).all();
+    // Tarifs réservés : visibles seulement avec le bon code (en-tête x-code-acces, jamais dans l'adresse).
+    const ipHash = await empreinteIp(env, request);
+    const acces = await tarifsAccessibles(env, tous, (request.headers.get('x-code-acces') || '').slice(0, 40), ipHash, maintenant);
+    if (acces.limite) return reponseJson({ erreur: MESSAGE_TROP_DE_DEMANDES }, 429);
+    const vendus = await vendusParTarif(env, e.id, maintenant);
+    const tarifs = acces.tarifs.map((t) => ({
+      id: t.id, nom: t.nom, type: t.type, prix_centimes: t.prix_centimes,
+      ...(t.code_acces_hash ? { reserve: true } : {}),
+      ...((t.quota !== null && t.quota !== undefined && (vendus.get(t.id) || 0) >= t.quota) ? { epuise: true } : {}),
+    }));
     // « complet » = plus aucune place pour 1 billet (même condition que la réservation).
-    const t = iso(deps.maintenant());
+    const t = iso(maintenant);
     const libre = await env.DB.prepare(`SELECT (${SQL_PLACE_DISPONIBLE}) AS ok`).bind(e.id, t, 1, e.id).first();
     return reponseJson({
-      evenement: { id: e.id, nom: e.nom, debut_le: e.debut_le, lieu: e.lieu, vente_ouverte: !!e.vente_ouverte },
-      tarifs: results, complet: !libre.ok,
+      evenement: {
+        id: e.id, nom: e.nom, debut_le: e.debut_le, lieu: e.lieu, vente_ouverte: venteOuverte(e, maintenant),
+        ouvre_le: e.vente_ouverte && e.vente_ouvre_le && t < e.vente_ouvre_le ? e.vente_ouvre_le : null,
+      },
+      tarifs, complet: !libre.ok,
     });
   }
 

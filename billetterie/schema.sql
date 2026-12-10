@@ -16,7 +16,13 @@ CREATE TABLE IF NOT EXISTS evenements (
   jauge         INTEGER NOT NULL CHECK (jauge >= 0),
   quota_invites INTEGER NOT NULL DEFAULT 0 CHECK (quota_invites >= 0),
   vente_ouverte INTEGER NOT NULL DEFAULT 0 CHECK (vente_ouverte IN (0,1)),
-  cree_le       TEXT NOT NULL
+  cree_le       TEXT NOT NULL,
+  vente_ouvre_le  TEXT,   -- ouverture programmée (NULL = dès que vente_ouverte = 1)
+  vente_ferme_le  TEXT,   -- fermeture programmée (NULL = jamais automatique)
+  rappel_actif    INTEGER NOT NULL DEFAULT 0,   -- 1 = mail de rappel la veille
+  merci_actif     INTEGER NOT NULL DEFAULT 0,   -- 1 = mail de remerciement le lendemain
+  rappel_envoye_le TEXT,
+  merci_envoye_le  TEXT
 );
 
 -- Les prix et la TVA viennent TOUJOURS de cette table, jamais du navigateur.
@@ -28,7 +34,9 @@ CREATE TABLE IF NOT EXISTS tarifs (
   type           TEXT NOT NULL CHECK (type IN ('billet','cd','don')),
   prix_centimes  INTEGER NOT NULL CHECK (prix_centimes >= 0),  -- TTC ; 0 pour le don (montant libre)
   taux_tva_bp    INTEGER NOT NULL CHECK (taux_tva_bp >= 0),    -- points de base : 600 = 6 %, 2100 = 21 %, 0 = pas de TVA
-  actif          INTEGER NOT NULL DEFAULT 1 CHECK (actif IN (0,1))
+  actif          INTEGER NOT NULL DEFAULT 1 CHECK (actif IN (0,1)),
+  quota          INTEGER,   -- nombre maximum vendable pour ce tarif (NULL = pas de limite propre)
+  code_acces_hash TEXT      -- tarif réservé : visible et achetable seulement avec le bon code (HMAC, jamais en clair)
 );
 
 -- statut : en_attente -> payee | echouee | expiree ; payee -> remboursee ;
@@ -55,7 +63,11 @@ CREATE TABLE IF NOT EXISTS commandes (
   ip_hash           TEXT,   -- empreinte (HMAC) de l'adresse IP : limite de paniers ; effacée à l'anonymisation
   verif_stripe_le   TEXT,   -- dernière question posée à Stripe sur une commande expirée (rattrapage des paiements tardifs)
   canal             TEXT NOT NULL DEFAULT 'en_ligne' CHECK (canal IN ('en_ligne','porte')),  -- 'porte' = vente sur place par un appareil « caisse »
-  appareil_id       TEXT    -- appareil « caisse » qui a vendu (canal 'porte')
+  appareil_id       TEXT,   -- appareil « caisse » qui a vendu (canal 'porte')
+  remarque          TEXT,   -- message du client (place PMR, allergie, question), 300 caractères maximum
+  newsletter        INTEGER NOT NULL DEFAULT 0,  -- 1 = case « newsletter » cochée par le client (jamais pré-cochée)
+  source            TEXT,   -- provenance du lien (instagram, newsletter, affiche...), 40 caractères maximum
+  invite            INTEGER NOT NULL DEFAULT 0   -- 1 = invitation gratuite créée depuis l'admin (canal 'porte', total 0)
 );
 CREATE INDEX IF NOT EXISTS idx_commandes_jauge ON commandes (evenement_id, statut, expire_le);
 CREATE INDEX IF NOT EXISTS idx_commandes_paiement ON commandes (stripe_paiement_id);
@@ -159,3 +171,13 @@ CREATE TABLE IF NOT EXISTS journal (
   alerte_envoyee_le TEXT   -- alertes : date d'envoi du mail récapitulatif à l'organisateur (NULL = pas encore envoyée)
 );
 CREATE INDEX IF NOT EXISTS idx_journal_alertes ON journal (alerte_envoyee_le, niveau);
+
+-- Liste d'attente : quelqu'un laisse son e-mail quand c'est complet ; on le prévient une fois si des places se libèrent.
+CREATE TABLE IF NOT EXISTS attente (
+  id           TEXT PRIMARY KEY,
+  evenement_id TEXT NOT NULL REFERENCES evenements(id),
+  email        TEXT NOT NULL,
+  cree_le      TEXT NOT NULL,
+  prevenu_le   TEXT,
+  UNIQUE (evenement_id, email)
+);

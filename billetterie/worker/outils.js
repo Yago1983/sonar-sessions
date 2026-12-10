@@ -84,3 +84,21 @@ export function reponseJson(corps, statut = 200, entetes = {}) {
 /** Message neutre pour toute erreur côté paiement : on ne montre jamais le détail de Stripe. */
 export const MESSAGE_PAIEMENT_INDISPONIBLE =
   'Le paiement est momentanément indisponible. Merci de réessayer dans quelques minutes.';
+
+/**
+ * La vente en ligne est ouverte si l'interrupteur est sur « ouvert » ET si on est dans la fenêtre programmée
+ * (ouverture / fermeture facultatives). Les dates sont des dates ISO en UTC : la comparaison de texte suffit.
+ */
+export function venteOuverte(evenement, maintenant) {
+  if (!evenement || !evenement.vente_ouverte) return false;
+  const t = iso(maintenant);
+  if (evenement.vente_ouvre_le && t < evenement.vente_ouvre_le) return false;
+  if (evenement.vente_ferme_le && t >= evenement.vente_ferme_le) return false;
+  return true;
+}
+
+/** Empreinte d'un code de tarif réservé (espace de noms distinct de celui des codes d'équipe). */
+export async function hacherCodeTarif(secret, code) {
+  const propre = String(code ?? '').toUpperCase().replace(/[\s-]/g, '');
+  return versHex(await hmacSha256(secret, `tarif:${propre}`));
+}

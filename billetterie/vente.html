@@ -16,7 +16,18 @@
   <h1 id="titre">Billets</h1>
   <p id="quand" class="doux"></p>
   <p id="complet" class="etat mauvais" hidden>Cet événement est complet.</p>
-  <p id="annule" class="etat" hidden>Paiement annulé : aucune somme n'a été prélevée. Vous pouvez recommencer.</p>
+  <p id="ferme" class="etat" hidden>La vente en ligne n'est pas ouverte.</p>
+  <p id="bientot" class="etat" hidden></p>
+  <div id="attente" class="carte" hidden>
+    <p>Laissez votre adresse : si des places se libèrent, vous recevrez un e-mail (une seule fois).</p>
+    <form id="form-attente" novalidate>
+      <label>Votre adresse e-mail
+        <input id="mail-attente" type="email" autocomplete="email" maxlength="200">
+      </label>
+      <button type="submit">Me prévenir</button>
+      <p id="msg-attente" class="doux" role="status"></p>
+    </form>
+  </div>
 
   <form id="formulaire" class="carte" novalidate>
     <label>Votre nom
@@ -30,6 +41,13 @@
       <legend style="font-weight:600;margin-bottom:6px">Tarif</legend>
       <div id="tarifs-billets"></div>
     </fieldset>
+    <p class="doux"><a href="#" id="lien-code">J'ai un code (adhérent, partenaire, pré-vente)</a></p>
+    <div id="bloc-code" hidden>
+      <label>Votre code
+        <input id="code" maxlength="40" autocomplete="off" autocapitalize="characters">
+      </label>
+      <button type="button" id="appliquer-code">Appliquer le code</button>
+    </div>
 
     <label>Nombre de places (6 au maximum)
       <select id="places"></select>
@@ -39,10 +57,18 @@
       <label><input type="checkbox" id="cd"> <span id="cd-libelle"></span></label>
     </div>
 
+    <label>Une remarque ? (place pour personne à mobilité réduite, allergie, question), facultatif
+      <textarea id="remarque" maxlength="300" rows="2"></textarea>
+    </label>
+
     <label id="bloc-don" hidden>Don libre, facultatif (en euros, 0 si vous ne souhaitez pas donner)
       <input id="don" type="number" inputmode="decimal" min="0" max="500" step="0.5" value="0">
     </label>
 
+    <div class="ligne-choix">
+      <label><input type="checkbox" id="newsletter">
+        <span>Je souhaite recevoir des nouvelles des prochaines soirées Sonar Sessions (facultatif, désinscription à tout moment).</span></label>
+    </div>
     <div class="ligne-choix">
       <label><input type="checkbox" id="accord" required>
         <span>J'ai lu et j'accepte les <a href="../conditions-de-vente.html" target="_blank" rel="noopener">conditions de vente</a>.

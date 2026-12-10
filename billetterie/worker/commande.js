@@ -2,9 +2,9 @@
 // puis création de la session de paiement Stripe (via le module stripe.js remplaçable).
 
 import { calculerLigne } from './tva.js';
-import { ajouterSecondes, idAleatoire, iso, MESSAGE_PAIEMENT_INDISPONIBLE } from './outils.js';
+import { ajouterSecondes, egalTempsConstant, hacherCodeTarif, idAleatoire, iso, venteOuverte, MESSAGE_PAIEMENT_INDISPONIBLE } from './outils.js';
 import { noter } from './journal.js';
-import { empreinteIp } from './secrets.js';
+import { empreinteIp, secretCode } from './secrets.js';
 
 export const MAX_PLACES = 6;       // billets par commande
 export const MAX_CD = 6;           // CD par commande
@@ -15,6 +15,7 @@ export const MARGE_PANIER_SECONDES = 120; // la commande expire un peu APRÈS la
 // nombre maximum de paniers « en attente » non expirés, par adresse IP (hachée) et par événement.
 export const MAX_PANIERS_PAR_IP = 3;
 export const MAX_PANIERS_PAR_EVENEMENT = 40;
+export const MAX_ESSAIS_CODE_TARIF = 10;   // mauvais codes de tarif par adresse et par fenêtre de 15 minutes
 export const MESSAGE_TROP_DE_DEMANDES = 'Trop de demandes en cours. Merci de réessayer dans quelques minutes.';
 
 /**
@@ -65,7 +66,11 @@ export function validerDemande(corps, { porte = false } = {}) {
     }
     don = corps.don_centimes;
   }
-  return { valeurs: { nom, email, evenement_id: corps.evenement_id, quantites, don } };
+  const remarque = nettoyerTexte(corps.remarque, 300);
+  const newsletter = corps.newsletter === true ? 1 : 0;
+  const source = /^[A-Za-z0-9_-]{1,40}$/.test(String(corps.source ?? '')) ? String(corps.source).toLowerCase() : '';
+  const codeAcces = nettoyerTexte(corps.code_acces, 40);
+  return { valeurs: { nom, email, evenement_id: corps.evenement_id, quantites, don, remarque, newsletter, source, codeAcces } };
 }
 
 /**
@@ -76,7 +81,7 @@ export function validerDemande(corps, { porte = false } = {}) {
 export async function creerCommande(env, deps, corps, request = null, porte = null) {
   const verif = validerDemande(corps, { porte: !!porte });
   if (verif.erreur) return { statut: 400, corps: { erreur: verif.erreur } };
-  const { nom, email, evenement_id, quantites, don } = verif.valeurs;
+  const { nom, email, evenement_id, quantites, don, remarque, newsletter, source, codeAcces } = verif.valeurs;
 
   // Pas de vente tant que les alertes et l'envoi des billets ne sont pas configurés : un paiement sans billet ni alerte serait invisible.
   if (!env.ALERTE_EMAIL || !env.MAIL_EXPEDITEUR || !env.RESEND_API_KEY) {
@@ -88,11 +93,15 @@ export async function creerCommande(env, deps, corps, request = null, porte = nu
   const mode = env.STRIPE_MODE === 'live' ? 'live' : 'test'; // jamais décidé par le navigateur
 
   const evenement = await env.DB.prepare('SELECT * FROM evenements WHERE id = ?').bind(evenement_id).first();
-  if (!evenement || (!porte && !evenement.vente_ouverte)) {
+  if (!evenement || (!porte && !venteOuverte(evenement, maintenant))) {
     return { statut: 409, corps: { erreur: 'La vente en ligne n\'est pas ouverte pour cet événement.' } };
   }
-  const { results: tarifs } = await env.DB.prepare(
+  const { results: tousTarifs } = await env.DB.prepare(
     'SELECT * FROM tarifs WHERE evenement_id = ? AND actif = 1').bind(evenement_id).all();
+  // Tarifs réservés : visibles seulement avec le bon code (essais limités par adresse, comme pour le code d'équipe).
+  const acces = await tarifsAccessibles(env, tousTarifs, codeAcces, ipHash, maintenant);
+  if (acces.limite) return { statut: 429, corps: { erreur: MESSAGE_TROP_DE_DEMANDES } };
+  const tarifs = acces.tarifs;
   const parId = new Map(tarifs.map((t) => [t.id, t]));
 
   // Construction des lignes : prix et TVA lus dans la table tarifs.
@@ -136,25 +145,33 @@ export async function creerCommande(env, deps, corps, request = null, porte = nu
   // Aucune session Stripe n'est créée dans ce cas.
   // Les lignes sont insérées dans le même lot (transaction) et seulement si la commande existe.
   const reservation = env.DB.prepare(
-    `INSERT INTO commandes (id, evenement_id, statut, nom, email, places, total_centimes, devise, mode, expire_le, cree_le, ip_hash, canal, appareil_id)
-     SELECT ?, ?, 'en_attente', ?, ?, ?, ?, 'eur', ?, ?, ?, ?, ?, ?
+    `INSERT INTO commandes (id, evenement_id, statut, nom, email, places, total_centimes, devise, mode, expire_le, cree_le, ip_hash, canal, appareil_id, remarque, newsletter, source)
+     SELECT ?, ?, 'en_attente', ?, ?, ?, ?, 'eur', ?, ?, ?, ?, ?, ?, ?, ?, ?
      WHERE ((SELECT vente_ouverte FROM evenements WHERE id = ?) = 1 OR ? = 1) AND ${SQL_PLACE_DISPONIBLE}
        AND (SELECT COUNT(*) FROM commandes WHERE ip_hash IS ? AND canal = 'en_ligne' AND statut = 'en_attente' AND expire_le > ?) < ?
        AND (SELECT COUNT(*) FROM commandes WHERE evenement_id = ? AND canal = 'en_ligne' AND statut = 'en_attente' AND expire_le > ?) < ?`,
   ).bind(
     commandeId, evenement_id, nom, email, places, totalCentimes, mode, iso(expireCommande), t, porte ? null : ipHash,
-    porte ? 'porte' : 'en_ligne', porte ? porte.appareil.id : null,
+    porte ? 'porte' : 'en_ligne', porte ? porte.appareil.id : null, remarque || null, newsletter, source || null,
     evenement_id, porte ? 1 : 0,
     evenement_id, t, places, evenement_id,
     ipHash, t, porte ? 1000000 : MAX_PANIERS_PAR_IP,
     evenement_id, t, porte ? 1000000 : MAX_PANIERS_PAR_EVENEMENT,
   );
-  const insertionsLignes = lignes.map((l) => env.DB.prepare(
-    `INSERT INTO lignes_commande (commande_id, tarif_id, type, libelle, quantite, prix_unitaire_ttc, total_ttc, taux_tva_bp, total_ht, total_tva)
-     SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-     WHERE EXISTS (SELECT 1 FROM commandes WHERE id = ? AND statut = 'en_attente')`,
-  ).bind(commandeId, l.tarif_id, l.type, l.libelle, l.quantite, l.prix_unitaire_ttc, l.total_ttc,
-    l.taux_tva_bp, l.total_ht, l.total_tva, commandeId));
+  // Quota par tarif : la condition est dans l'INSERT de la ligne (atomique). Une ligne refusée annule toute la commande.
+  const insertionsLignes = lignes.map((l) => {
+    const quota = parId.get(l.tarif_id) && parId.get(l.tarif_id).quota;
+    const limite = (quota === null || quota === undefined) ? '' :
+      ` AND (SELECT COALESCE(SUM(li.quantite), 0) FROM lignes_commande li JOIN commandes co ON co.id = li.commande_id
+           WHERE li.tarif_id = ? AND co.id != ? AND (co.statut = 'payee' OR (co.statut = 'en_attente' AND co.expire_le > ?))) + ? <= ?`;
+    const liens = [commandeId, l.tarif_id, l.type, l.libelle, l.quantite, l.prix_unitaire_ttc, l.total_ttc,
+      l.taux_tva_bp, l.total_ht, l.total_tva, commandeId];
+    if (limite) liens.push(l.tarif_id, commandeId, t, l.quantite, quota);
+    return env.DB.prepare(
+      `INSERT INTO lignes_commande (commande_id, tarif_id, type, libelle, quantite, prix_unitaire_ttc, total_ttc, taux_tva_bp, total_ht, total_tva)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+       WHERE EXISTS (SELECT 1 FROM commandes WHERE id = ? AND statut = 'en_attente')${limite}`).bind(...liens);
+  });
 
   const resultats = await env.DB.batch([reservation, ...insertionsLignes]);
   if (resultats[0].meta.changes !== 1) {
@@ -167,6 +184,12 @@ export async function creerCommande(env, deps, corps, request = null, porte = nu
       return { statut: 429, corps: { erreur: MESSAGE_TROP_DE_DEMANDES } };
     }
     return { statut: 409, corps: { erreur: 'Il ne reste pas assez de places pour cette commande.', complet: true } };
+  }
+
+  if (resultats.slice(1).some((r) => r.meta.changes !== 1)) {
+    // Un tarif a atteint son quota entre-temps : on libère tout de suite la réservation.
+    await env.DB.prepare("UPDATE commandes SET statut = 'echouee' WHERE id = ? AND statut = 'en_attente'").bind(commandeId).run();
+    return { statut: 409, corps: { erreur: 'Ce tarif n\'est plus disponible en quantité suffisante. Choisissez-en un autre ou réduisez le nombre de places.' } };
   }
 
   // Création de la session de paiement. Toute erreur Stripe -> réponse neutre + place libérée.
@@ -186,4 +209,32 @@ export async function creerCommande(env, deps, corps, request = null, porte = nu
     await noter(env, maintenant, 'erreur', 'stripe_creation_session', commandeId, String(e && e.message || 'echec').slice(0, 120));
     return { statut: 502, corps: { erreur: MESSAGE_PAIEMENT_INDISPONIBLE } };
   }
+}
+
+/**
+ * Garde les tarifs ouverts à tous, plus ceux dont le code est le bon. Un mauvais code compte comme un essai
+ * (10 par 15 minutes et par adresse). Renvoie { tarifs } ou { limite: true }.
+ */
+export async function tarifsAccessibles(env, tousTarifs, codeAcces, ipHash, maintenant) {
+  const ouverts = tousTarifs.filter((t) => !t.code_acces_hash);
+  if (!codeAcces || ouverts.length === tousTarifs.length) return { tarifs: ouverts };
+  const empreinteCode = await hacherCodeTarif(secretCode(env), codeAcces);
+  const reserves = tousTarifs.filter((t) => t.code_acces_hash && egalTempsConstant(t.code_acces_hash, empreinteCode));
+  if (reserves.length) return { tarifs: ouverts.concat(reserves) };
+  if (ipHash) {
+    const fenetre = iso(ajouterSecondes(maintenant, -15 * 60));
+    const { n } = await env.DB.prepare('SELECT COUNT(*) AS n FROM tentatives WHERE ip_hash = ? AND cree_le > ?').bind(`tc:${ipHash}`, fenetre).first();
+    if (n >= MAX_ESSAIS_CODE_TARIF) return { limite: true };
+    await env.DB.prepare('INSERT INTO tentatives (ip_hash, cree_le) VALUES (?,?)').bind(`tc:${ipHash}`, iso(maintenant)).run();
+  }
+  return { tarifs: ouverts };
+}
+
+/** Quantités déjà vendues ou en panier valide, par tarif (pour les quotas). */
+export async function vendusParTarif(env, evenementId, maintenant) {
+  const { results } = await env.DB.prepare(
+    `SELECT l.tarif_id, SUM(l.quantite) AS n FROM lignes_commande l JOIN commandes c ON c.id = l.commande_id
+     WHERE c.evenement_id = ? AND (c.statut = 'payee' OR (c.statut = 'en_attente' AND c.expire_le > ?)) GROUP BY l.tarif_id`,
+  ).bind(evenementId, iso(maintenant)).all();
+  return new Map(results.map((r) => [r.tarif_id, r.n]));
 }

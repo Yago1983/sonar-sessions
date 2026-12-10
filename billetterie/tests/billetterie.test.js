@@ -366,7 +366,7 @@ describe('scan à l\'entrée', () => {
 
   it('billet d\'un autre événement : invalide', async () => {
     const { ctx, billets, a, scanner } = await prepare();
-    ctx.sql.exec("INSERT INTO evenements VALUES ('autre','Autre','2027-01-22T19:00:00.000Z','x',10,0,1,'2026-12-01T00:00:00.000Z')");
+    ctx.sql.exec("INSERT INTO evenements (id,nom,debut_le,lieu,jauge,quota_invites,vente_ouverte,cree_le) VALUES ('autre','Autre','2027-01-22T19:00:00.000Z','x',10,0,1,'2026-12-01T00:00:00.000Z')");
     ctx.sql.prepare("UPDATE billets SET evenement_id='autre'").run();
     expect((await scanner(a.jeton, await qrDe(billets[0].id), 'uuid-eee1')).resultat).toBe('invalide');
   });
