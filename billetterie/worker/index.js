@@ -30,6 +30,7 @@ import { nettoyerDonneesPersonnelles } from './rgpd.js';
 import { ESSAIS_MAIL_MAX } from './finaliser.js';
 import { empreinteIp, secretQr } from './secrets.js';
 import { pilotage } from './pilotage.js';
+import { inscrireAttente } from './attente.js';
 import { turnstileActif, verifierTurnstile } from './turnstile.js';
 
 /** Dépendances par défaut (les tests les remplacent par des faux : Stripe, e-mail, horloge). */
@@ -86,6 +87,12 @@ async function router(request, env, deps, chemin) {
     const res = await creerCommande(env, deps, corps, request);
     return reponseJson(res.corps, res.statut);
   }
+  if (m === 'POST' && chemin === '/api/attente') {
+    let corps;
+    try { corps = await request.json(); } catch { return reponseJson({ erreur: 'Demande invalide.' }, 400); }
+    const res = await inscrireAttente(env, deps, corps, request);
+    return reponseJson(res.corps, res.statut);
+  }
   if (m === 'POST' && chemin === '/api/stripe/webhook') return traiterWebhook(request, env, deps);
   if (m === 'POST' && chemin === '/api/entree/connexion') return connexion(request, env, deps);
   if (m === 'POST' && chemin === '/api/entree/scan') return scan(request, env, deps);
@@ -131,7 +138,7 @@ async function router(request, env, deps, chemin) {
     if (c.statut === 'en_attente') await verifierSessionStripe(env, deps, c);
     else if (c.statut === 'payee' && (!c.finalisee_le || (!c.mail_envoye_le && c.mail_essais === 0))) await finaliser(env, deps, c.id);
     c = await chargerCommande(env, r[1]);
-    const { results: billets } = await env.DB.prepare('SELECT id FROM billets WHERE commande_id = ? ORDER BY rang').bind(c.id).all();
+    const { results: billets } = await env.DB.prepare("SELECT id FROM billets WHERE commande_id = ? AND statut = 'valide' ORDER BY rang").bind(c.id).all();
     return reponseJson({ statut: c.statut, billets: billets.map((b) => b.id) });
   }
 

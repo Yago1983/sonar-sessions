@@ -17,9 +17,9 @@ export const REQUETE_EXPORT = `${BASE_EXPORT}${TRI_EXPORT}`;
 export const REQUETE_EXPORT_EVENEMENT = `${BASE_EXPORT}
   AND c.evenement_id = ?${TRI_EXPORT}`;
 
-const euros = (centimes) => `${centimes < 0 ? '-' : ''}${Math.floor(Math.abs(centimes) / 100)},${String(Math.abs(centimes) % 100).padStart(2, '0')}`;
+export const euros = (centimes) => `${centimes < 0 ? '-' : ''}${Math.floor(Math.abs(centimes) / 100)},${String(Math.abs(centimes) % 100).padStart(2, '0')}`;
 
-function cellule(v) {
+export function cellule(v) {
   const t = String(v ?? '');
   // Protège contre l'injection de formules dans un tableur et échappe les guillemets.
   // (aussi les cellules qui commencent par une tabulation ou un retour chariot, que certains tableurs ignorent avant « = »).

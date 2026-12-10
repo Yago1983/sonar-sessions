@@ -26,6 +26,19 @@ export function creerMailerResend(env) {
       });
       if (!r.ok) throw new Error('mail_refuse');
     },
+    /** Envoi groupé (jusqu'à 100 messages par appel Resend, sans pièces jointes). Lève une erreur si un lot est refusé. */
+    async envoyerLot(messages) {
+      if (!env.RESEND_API_KEY || !env.MAIL_EXPEDITEUR) throw new Error('mail_non_configure');
+      for (let i = 0; i < messages.length; i += 100) {
+        const lot = messages.slice(i, i + 100).map((x) => ({
+          from: `${env.MAIL_NOM_EXPEDITEUR || 'Sonar Sessions'} <${env.MAIL_EXPEDITEUR}>`, to: [x.to], subject: x.sujet, text: x.texte, html: x.html,
+        }));
+        const r = await fetch('https://api.resend.com/emails/batch', {
+          method: 'POST', headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' }, body: JSON.stringify(lot),
+        });
+        if (!r.ok) throw new Error('mail_refuse');
+      }
+    },
   };
 }
 
@@ -37,6 +50,10 @@ export function creerFauxMailer({ echec = false } = {}) {
     async envoyer(message) {
       if (this.echec) throw new Error('mail_echec_simule');
       envoyes.push(message);
+    },
+    async envoyerLot(messages) {
+      if (this.echec) throw new Error('mail_echec_simule');
+      for (const x of messages) envoyes.push(x);
     },
   };
 }
@@ -102,21 +119,21 @@ ${evenement.lieu ? `<div style="font-size:15px;margin-top:2px;color:${DOUX};">${
 <td align="right" style="font:700 12px ${POLICE};letter-spacing:3px;text-transform:uppercase;color:#ffffff;">Billets</td>
 </tr></table></td></tr>
 <tr><td style="padding:30px 28px 8px 28px;font-family:${POLICE};color:${TEXTE};">
-<div style="font-size:24px;line-height:1.25;font-weight:700;">Vos billets sont prêts</div>
-<div style="font-size:16px;line-height:1.6;margin-top:14px;">Bonjour ${echapperHtml(commande.nom)},<br>votre commande est confirmée. ${total > 1 ? 'Chaque place a son propre billet ci-dessous : vous pouvez transférer ce mail aux personnes qui viennent avec vous.' : 'Votre billet se trouve ci-dessous.'} Les QR codes sont aussi joints à ce mail, en images.</div>
+<div style="font-size:24px;line-height:1.25;font-weight:700;">${commande.invite ? 'Votre invitation est prête' : 'Vos billets sont prêts'}</div>
+<div style="font-size:16px;line-height:1.6;margin-top:14px;">Bonjour ${echapperHtml(commande.nom)},<br>${commande.invite ? 'vous êtes invité(e) à cet événement.' : 'votre commande est confirmée.'} ${total > 1 ? 'Chaque place a son propre billet ci-dessous : vous pouvez transférer ce mail aux personnes qui viennent avec vous.' : 'Votre billet se trouve ci-dessous.'} Les QR codes sont aussi joints à ce mail, en images.</div>
 </td></tr>
 <tr><td style="padding:18px 28px 6px 28px;">${cartes.join('\n')}</td></tr>
 <tr><td style="padding:0 28px 28px 28px;font:14px/1.6 ${POLICE};color:${DOUX};">Chaque billet ne peut être scanné qu'une seule fois : évitez de le publier sur les réseaux sociaux.</td></tr>
 <tr><td style="background:${CREME};padding:20px 28px;font:13px/1.6 ${POLICE};color:${DOUX};">
 <strong style="color:${TEXTE};">Sonar Artists ASBL</strong><br>
 Une question ? Répondez à ce mail ou écrivez à <a href="mailto:info@sonarartists.be" style="color:${MAUVE};">info@sonarartists.be</a>.<br>
-Vous recevez ce message parce qu'un achat de billets a été fait avec cette adresse.
+${commande.invite ? 'Vous recevez ce message parce que Sonar Artists vous a invité(e) à cet événement.' : 'Vous recevez ce message parce qu\'un achat de billets a été fait avec cette adresse.'}
 </td></tr>
 </table></td></tr></table></body></html>`;
   const texte = [
     `Bonjour ${commande.nom},`,
     '',
-    `Votre commande pour « ${evenement.nom} » est confirmée.`,
+    commande.invite ? `Vous êtes invité(e) à « ${evenement.nom} ».` : `Votre commande pour « ${evenement.nom} » est confirmée.`,
     quand ? `${quand.jour} à ${quand.heure}${evenement.lieu ? ' - ' + evenement.lieu : ''}` : '',
     '',
     'Présentez le QR code de chaque billet à l\'entrée (sur téléphone ou imprimé). Les QR codes sont joints à ce mail ; chaque billet est aussi consultable ici :',
@@ -125,5 +142,29 @@ Vous recevez ce message parce qu'un achat de billets a été fait avec cette adr
     '',
     'Sonar Artists ASBL - info@sonarartists.be',
   ].join('\n');
-  return { sujet: `Vos billets - ${evenement.nom}`, texte, html, pieces };
+  return { sujet: `${commande.invite ? 'Votre invitation' : 'Vos billets'} - ${evenement.nom}`, texte, html, pieces };
+}
+
+/**
+ * Mail simple de l'organisateur aux personnes qui ont un billet (changement de lieu, info pratique, remerciement, rappel).
+ * `texte` est du texte brut : il est échappé, les retours à la ligne sont conservés. Renvoie { sujet, texte, html }.
+ */
+export function construireMailMessage({ sujet, texte, evenement, nom = null, titre = 'Information' }) {
+  const bonjour = nom ? `Bonjour ${nom},` : 'Bonjour,';
+  const paragraphes = String(texte).split(/\n{2,}/).map((p) =>
+    `<p style="margin:0 0 14px 0;">${echapperHtml(p).replace(/\n/g, '<br>')}</p>`).join('');
+  const html = `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${echapperHtml(sujet)}</title></head>
+<body style="margin:0;padding:0;background:#ebe7ee;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#ebe7ee;"><tr><td align="center" style="padding:24px 10px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;">
+<tr><td style="background:${BANDEAU};padding:22px 28px;font:700 12px ${POLICE};letter-spacing:3px;text-transform:uppercase;color:#ffffff;">Sonar Artists &middot; ${echapperHtml(titre)}</td></tr>
+<tr><td style="padding:28px;font:16px/1.6 ${POLICE};color:${TEXTE};">
+<p style="margin:0 0 14px 0;">${echapperHtml(bonjour)}</p>${paragraphes}
+${evenement ? `<p style="margin:18px 0 0 0;font-size:14px;color:${DOUX};">À propos de : ${echapperHtml(evenement.nom)}</p>` : ''}
+</td></tr>
+<tr><td style="background:${CREME};padding:20px 28px;font:13px/1.6 ${POLICE};color:${DOUX};"><strong style="color:${TEXTE};">Sonar Artists ASBL</strong><br>
+Une question ? Écrivez à <a href="mailto:info@sonarartists.be" style="color:${MAUVE};">info@sonarartists.be</a>.<br>Vous recevez ce message parce que vous avez un billet pour cet événement.</td></tr>
+</table></td></tr></table></body></html>`;
+  const brut = [bonjour, '', String(texte), '', 'Sonar Artists ASBL - info@sonarartists.be'].join('\n');
+  return { sujet, texte: brut, html };
 }

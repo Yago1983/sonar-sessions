@@ -26,7 +26,7 @@ export const MESSAGE_TROP_DE_DEMANDES = 'Trop de demandes en cours. Merci de ré
  */
 export const SQL_PLACE_DISPONIBLE = `
   (SELECT COALESCE(SUM(c.places), 0) FROM commandes c
-     WHERE c.evenement_id = ?
+     WHERE c.evenement_id = ? AND c.invite = 0
        AND (c.statut = 'payee' OR (c.statut = 'en_attente' AND c.expire_le > ?)))
   + ? <= (SELECT e.jauge - e.quota_invites FROM evenements e WHERE e.id = ?)`;
 

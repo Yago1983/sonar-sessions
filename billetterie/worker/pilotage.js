@@ -7,6 +7,7 @@
 import { ajouterSecondes, egalTempsConstant, idAleatoire, iso, reponseJson, versHex, hmacSha256 } from './outils.js';
 import { genererCode } from './admin.js';
 import { hacherCode } from './entree.js';
+import { pilotagePlus } from './pilotage-plus.js';
 import { secretCode, secretIp } from './secrets.js';
 import { noter } from './journal.js';
 import { chargerCommande, finaliser } from './finaliser.js';
@@ -49,7 +50,8 @@ async function statistiques(env, maintenant, evenementId = null) {
   const lierAvec = (st, ...a) => (evenementId ? st.bind(...a, evenementId) : st.bind(...a));
   const vendus = await lier(env.DB.prepare(
     `SELECT evenement_id, COALESCE(SUM(CASE WHEN canal = 'en_ligne' THEN places END), 0) AS en_ligne,
-            COALESCE(SUM(CASE WHEN canal = 'porte' THEN places END), 0) AS porte,
+            COALESCE(SUM(CASE WHEN canal = 'porte' AND invite = 0 THEN places END), 0) AS porte,
+            COALESCE(SUM(CASE WHEN invite = 1 THEN places END), 0) AS invites,
             COALESCE(SUM(total_centimes), 0) AS total_centimes, COUNT(*) AS commandes
        FROM commandes WHERE statut = 'payee'${filtre} GROUP BY evenement_id`)).all();
   const entres = await lier(env.DB.prepare(
@@ -63,7 +65,7 @@ async function statistiques(env, maintenant, evenementId = null) {
   return (id) => {
     const v = V.get(id);
     return {
-      vendus_en_ligne: v ? v.en_ligne : 0, vendus_porte: v ? v.porte : 0, commandes_payees: v ? v.commandes : 0,
+      vendus_en_ligne: v ? v.en_ligne : 0, vendus_porte: v ? v.porte : 0, invites: v ? v.invites : 0, commandes_payees: v ? v.commandes : 0,
       chiffre_centimes: v ? v.total_centimes : 0, en_cours_de_paiement: A.get(id)?.n ?? 0, entres: E.get(id)?.n ?? 0, a_rembourser: R.get(id)?.n ?? 0,
     };
   };
@@ -75,6 +77,9 @@ export async function pilotage(request, env, deps, chemin) {
   const m = request.method;
   const maintenant = deps.maintenant();
   let r;
+
+  const plus = await pilotagePlus(request, env, deps, chemin);
+  if (plus) return plus;
 
   if (m === 'GET' && chemin === '/api/admin/evenements') {
     const { results } = await env.DB.prepare('SELECT id, nom, debut_le, lieu, jauge, quota_invites, vente_ouverte FROM evenements ORDER BY debut_le DESC LIMIT 50').all();
@@ -89,11 +94,11 @@ export async function pilotage(request, env, deps, chemin) {
     return reponseJson({
       evenement: { ...e, vente_ouverte: !!e.vente_ouverte },
       stats: (await statistiques(env, maintenant, e.id))(e.id),
-      tarifs: await q('SELECT id, nom, type, prix_centimes, taux_tva_bp, actif FROM tarifs WHERE evenement_id = ? ORDER BY prix_centimes', e.id),
+      tarifs: await q('SELECT id, nom, type, prix_centimes, taux_tva_bp, actif, quota, (code_acces_hash IS NOT NULL) AS reserve FROM tarifs WHERE evenement_id = ? ORDER BY prix_centimes', e.id),
       codes: await q('SELECT id, role, actif, cree_le FROM codes_equipe WHERE evenement_id = ? ORDER BY cree_le DESC', e.id),
       appareils: await q('SELECT id, nom, role, cree_le, revoque_le FROM appareils WHERE evenement_id = ? ORDER BY cree_le DESC LIMIT 50', e.id),
       commandes: await q(
-        `SELECT id, statut, nom, email, places, total_centimes, canal, cree_le, finalisee_le, mail_envoye_le, mail_essais
+        `SELECT id, statut, nom, email, places, total_centimes, canal, invite, remarque, source, cree_le, finalisee_le, mail_envoye_le, mail_essais
            FROM commandes WHERE evenement_id = ? AND statut != 'expiree' ORDER BY cree_le DESC LIMIT 60`, e.id),
     });
   }

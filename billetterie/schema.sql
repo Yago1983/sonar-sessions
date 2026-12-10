@@ -181,3 +181,9 @@ CREATE TABLE IF NOT EXISTS attente (
   prevenu_le   TEXT,
   UNIQUE (evenement_id, email)
 );
+
+-- Petits repères techniques (dernier passage de la tâche planifiée, envois groupés déjà faits...). Jamais de donnée personnelle.
+CREATE TABLE IF NOT EXISTS etat (
+  cle    TEXT PRIMARY KEY,
+  valeur TEXT NOT NULL
+);

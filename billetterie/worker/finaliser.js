@@ -110,7 +110,7 @@ export async function finaliser(env, deps, commandeId) {
   // Vente sur place : la personne est déjà à la porte, le billet est validé d'office (le scan est un cas particulier de « utilisé »).
   // Sans adresse e-mail, il n'y a rien à envoyer : on marque le mail comme « traité » pour que la tâche planifiée ne le réessaie pas.
   // Seulement si le paiement est arrivé peu après la création : sinon le client est reparti, on garde le billet valable.
-  if (c.canal === 'porte') {
+  if (c.canal === 'porte' && !c.invite) {
     const delaiMs = new Date(c.payee_le || t).getTime() - new Date(c.cree_le).getTime();
     if (delaiMs <= DELAI_VALIDATION_PORTE_MINUTES * 60 * 1000) {
       await env.DB.prepare('UPDATE billets SET utilise_le = ?, utilise_par = ? WHERE commande_id = ? AND utilise_le IS NULL')
@@ -133,7 +133,7 @@ export async function finaliser(env, deps, commandeId) {
   ).bind(t, commandeId, ESSAIS_MAIL_MAX, reprise).run();
   if (reservationMail.meta.changes === 1) {
     try {
-      const { results: billets } = await env.DB.prepare('SELECT id, tarif_nom, cd_a_remettre FROM billets WHERE commande_id = ? ORDER BY rang').bind(commandeId).all();
+      const { results: billets } = await env.DB.prepare("SELECT id, tarif_nom, cd_a_remettre FROM billets WHERE commande_id = ? AND statut = 'valide' ORDER BY rang").bind(commandeId).all();
       const evenement = await env.DB.prepare('SELECT * FROM evenements WHERE id = ?').bind(c.evenement_id).first();
       const message = await construireMailBillets({ commande: c, evenement, billets, urlBase: (env.SITE_URL || '').replace(/\/$/, ''), secretQr: secretQr(env) });
       await deps.mailer.envoyer({ to: c.email, ...message });
