@@ -166,6 +166,10 @@ export async function pilotage(request, env, deps, chemin) {
   }
 
   if ((r = /^\/api\/admin\/tarif\/([A-Za-z0-9_-]{1,64})\/actif$/.exec(chemin))) {
+    if (corps.actif === true) {
+      const t = await env.DB.prepare('SELECT nom, prix_centimes FROM tarifs WHERE id = ?').bind(r[1]).first();
+      if (t && t.nom === 'Invitation' && t.prix_centimes === 0) return reponseJson({ erreur: 'Le tarif Invitation ne se vend jamais au public.' }, 409);
+    }
     const res = await env.DB.prepare('UPDATE tarifs SET actif = ? WHERE id = ?').bind(corps.actif === true ? 1 : 0, r[1]).run();
     if (res.meta.changes !== 1) return reponseJson({ erreur: 'Tarif introuvable.' }, 404);
     await noter(env, maintenant, 'info', corps.actif === true ? 'admin_tarif_remis' : 'admin_tarif_retire', null, r[1]);

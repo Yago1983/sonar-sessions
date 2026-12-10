@@ -240,14 +240,16 @@ export async function tacheplanifiee(env, deps) {
   for (const c of abandonnes) await noterUneFois(env, maintenant, 'alerte', 'mail_abandon', c.id, 'plafond atteint');
 
   // 4 bis. Liste d'attente, rappel, remerciement, seuils : un souci ici ne doit jamais bloquer le reste de la tâche.
-  try { await tacheCommunication(env, deps); } catch (e) { await noter(env, maintenant, 'erreur', 'communication_exception', null, String(e && e.message || 'echec').slice(0, 100)); }
-
-  // 5. Les alertes sortent de la base : un e-mail récapitulatif à l'organisateur (variable ALERTE_EMAIL).
-  await envoyerAlertes(env, deps);
-
   // 6. Ménage : anciennes tentatives de code, puis RGPD (anonymisation, appareils et scans anciens).
   await env.DB.prepare('DELETE FROM tentatives WHERE cree_le < ?').bind(iso(ajouterSecondes(maintenant, -24 * 3600))).run();
   await nettoyerDonneesPersonnelles(env, maintenant);
+
+  // 6 bis. Liste d'attente, rappel, remerciement, seuils : en dernier (budget de requêtes d'un Worker gratuit : ~50 par passage),
+  // un souci ou un manque de budget ici ne bloque jamais le reste de la tâche.
+  try { await tacheCommunication(env, deps); } catch (e) { try { await noter(env, maintenant, 'erreur', 'communication_exception', null, String(e && e.message || 'echec').slice(0, 100)); } catch { /* budget épuisé */ } }
+
+  // 5. Les alertes sortent de la base : un e-mail récapitulatif à l'organisateur (variable ALERTE_EMAIL).
+  await envoyerAlertes(env, deps);
 }
 
 export default {

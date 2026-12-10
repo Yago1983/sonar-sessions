@@ -18,7 +18,7 @@ export async function tarifsCaisse(request, env, deps) {
   const { appareil, refus } = await appareilCaisse(request, env, deps);
   if (refus) return refus;
   const { results } = await env.DB.prepare(
-    "SELECT id, nom, type, prix_centimes FROM tarifs WHERE evenement_id = ? AND actif = 1 AND type IN ('billet','cd') ORDER BY type, prix_centimes",
+    "SELECT id, nom, type, prix_centimes FROM tarifs WHERE evenement_id = ? AND actif = 1 AND code_acces_hash IS NULL AND type IN ('billet','cd') ORDER BY type, prix_centimes",
   ).bind(appareil.evenement_id).all();
   return reponseJson({ tarifs: results });
 }

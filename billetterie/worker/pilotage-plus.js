@@ -8,7 +8,6 @@ import { noter } from './journal.js';
 import { hacherCodeTarif, idAleatoire, iso, reponseJson } from './outils.js';
 import { secretCode } from './secrets.js';
 import { lignesVersCsvRapport } from './rapport.js';
-import { prevenirListeAttente } from './attente.js';
 
 const REGEX_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const REGEX_ID22 = /^[A-Za-z0-9_-]{22}$/;
@@ -113,7 +112,7 @@ export async function pilotagePlus(request, env, deps, chemin) {
 
   // ---------- Invitation gratuite ----------
   if ((r = /^\/api\/admin\/evenement\/([A-Za-z0-9_-]{1,64})\/inviter$/.exec(chemin))) {
-    const e = await env.DB.prepare('SELECT id, quota_invites FROM evenements WHERE id = ?').bind(r[1]).first();
+    const e = await env.DB.prepare('SELECT id, jauge, quota_invites FROM evenements WHERE id = ?').bind(r[1]).first();
     if (!e) return reponseJson({ erreur: 'Événement introuvable.' }, 404);
     const nom = texte(corps.nom, 100);
     const places = Number(corps.places ?? 1);
@@ -124,6 +123,9 @@ export async function pilotagePlus(request, env, deps, chemin) {
     if (deja + places > e.quota_invites && corps.forcer !== true) {
       return reponseJson({ erreur: `Le quota d'invités est atteint (${deja} sur ${e.quota_invites}). Confirmez pour dépasser.`, quota: e.quota_invites, deja }, 409);
     }
+    // Même « forcé », jamais au-delà de la jauge physique de la salle (toutes les places, invitations comprises).
+    const occupees = (await q("SELECT COALESCE(SUM(places), 0) AS n FROM commandes WHERE evenement_id = ? AND (statut = 'payee' OR (statut = 'en_attente' AND expire_le > ?))", e.id, iso(maintenant)))[0].n;
+    if (occupees + places > e.jauge) return reponseJson({ erreur: `La salle est pleine (${occupees} places sur ${e.jauge}) : impossible d'ajouter une invitation.` }, 409);
     // Tarif « Invitation » (prix 0, jamais en vente) : créé une fois par événement.
     let tarif = await env.DB.prepare("SELECT id, nom FROM tarifs WHERE evenement_id = ? AND nom = 'Invitation' AND prix_centimes = 0 AND type = 'billet'").bind(e.id).first();
     if (!tarif) {
@@ -163,7 +165,6 @@ export async function pilotagePlus(request, env, deps, chemin) {
     if (r[2] === 'annuler') {
       await env.DB.prepare("UPDATE billets SET statut = 'annule' WHERE id = ? AND statut = 'valide'").bind(b.id).run();
       await noter(env, maintenant, 'info', 'admin_billet_annule', b.commande_id, b.id.slice(0, 6));
-      await prevenirListeAttente(env, deps, b.evenement_id);
       return reponseJson({ ok: true });
     }
     // Réémission : l'ancien QR est annulé, un nouveau billet (même commande, même tarif) est créé. Si l'ancien avait déjà
@@ -261,7 +262,7 @@ export async function pilotagePlus(request, env, deps, chemin) {
     try {
       await deps.mailer.envoyerLot(dest.map((d) => ({ to: d.email, ...construireMailMessage({ sujet, texte: contenu, evenement: e, nom: d.nom }) })));
     } catch {
-      await env.DB.prepare('DELETE FROM etat WHERE cle = ?').bind(`message:${envoiId}`).run();
+      // La réservation est GARDÉE : des lots ont pu partir, un nouvel essai avec le même envoi ferait des doublons.
       await noter(env, maintenant, 'erreur', 'message_groupe_echec', null, e.id);
       return reponseJson({ erreur: 'L\'envoi a échoué (certains messages ont pu partir). Vérifiez dans Resend avant de réessayer.' }, 502);
     }

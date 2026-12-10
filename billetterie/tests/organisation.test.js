@@ -209,13 +209,28 @@ describe('mail groupé', () => {
     expect(c.mailer.envoyes).toHaveLength(1);
     expect(c.mailer.envoyes[0].to).toBe('kevin@test.invalid');
   });
-  it('un échec d\'envoi libère l\'identifiant pour pouvoir réessayer', async () => {
+  it('un échec d\'envoi garde l\'identifiant (jamais de doublon : on vérifie dans Resend)', async () => {
     const c = await avecAcheteurs();
     c.mailer.echec = true;
     const base = { sujet: 'Info', texte: 'Bonjour à tous', envoyer: true, envoi_id: 'BBBBBBBBBBBBBBBBBBBBBB', confirmation: 2 };
     expect((await post(c, '/api/admin/evenement/jam/message', base)).status).toBe(502);
     c.mailer.echec = false;
-    expect((await post(c, '/api/admin/evenement/jam/message', base)).status).toBe(200);
+    expect((await post(c, '/api/admin/evenement/jam/message', base)).status).toBe(409);
+  });
+});
+
+describe('corrections de relecture', () => {
+  it('invitation forcée : jamais au-delà de la jauge', async () => {
+    const c = ctxAdmin({ jauge: 2, quotaInvites: 0 });
+    await commandePayee(c);
+    const r = await post(c, '/api/admin/evenement/jam/inviter', { nom: 'X', places: 2, forcer: true });
+    expect(r.status).toBe(409);
+  });
+  it('le tarif Invitation ne peut pas être remis en vente', async () => {
+    const c = ctxAdmin({ jauge: 10, quotaInvites: 3 });
+    expect((await post(c, '/api/admin/evenement/jam/inviter', { nom: 'Y', places: 1 })).status).toBe(201);
+    const t = c.sql.prepare("SELECT id FROM tarifs WHERE nom = 'Invitation'").get();
+    expect((await post(c, `/api/admin/tarif/${t.id}/actif`, { actif: true })).status).toBe(409);
   });
 });
 

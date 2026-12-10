@@ -30,9 +30,9 @@ export async function nettoyerDonneesPersonnelles(env, maintenant) {
     - (HEURES_VALIDITE_JETON * 3600 + JOURS_AVANT_EFFACEMENT_APPAREILS * 86400) * 1000));
 
   const commandes = await env.DB.prepare(
-    `UPDATE commandes SET nom = ?, email = ?, ip_hash = NULL
+    `UPDATE commandes SET nom = ?, email = ?, ip_hash = NULL, remarque = NULL, source = NULL
      WHERE evenement_id IN (SELECT id FROM evenements WHERE debut_le < ?)
-       AND (nom <> ? OR email <> ? OR ip_hash IS NOT NULL)`,
+       AND (nom <> ? OR email <> ? OR ip_hash IS NOT NULL OR remarque IS NOT NULL)`,
   ).bind(TEXTE_ANONYME, EMAIL_ANONYME, limiteAnonymisation, TEXTE_ANONYME, EMAIL_ANONYME).run();
   const billets = await env.DB.prepare(
     `UPDATE billets SET nom = ?
@@ -41,6 +41,7 @@ export async function nettoyerDonneesPersonnelles(env, maintenant) {
   const appareils = await env.DB.prepare(
     'DELETE FROM appareils WHERE evenement_id IN (SELECT id FROM evenements WHERE debut_le < ?)',
   ).bind(limiteAppareils).run();
+  await env.DB.prepare('DELETE FROM attente WHERE evenement_id IN (SELECT id FROM evenements WHERE debut_le < ?)').bind(limiteAnonymisation).run();
   const scans = await env.DB.prepare('DELETE FROM scans WHERE recu_le < ?').bind(limiteScans).run();
   return {
     commandes: commandes.meta.changes, billets: billets.meta.changes,

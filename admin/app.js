@@ -87,7 +87,7 @@
       el('div', {}, el('strong', {}, t.nom), el('span', {}, `${t.type === 'don' ? 'montant libre' : euros(t.prix_centimes)} · TVA ${t.taux_tva_bp / 100} % · ${t.id}${t.quota !== null && t.quota !== undefined ? ` · quota ${t.quota}` : ''}${t.reserve ? ' · réservé par code' : ''}`)),
       el('div', { class: 'rang' },
         el('span', { class: 'pastille ' + (t.actif ? 'ok' : 'non') }, t.actif ? 'en vente' : 'retiré'),
-        bouton(t.actif ? 'Retirer' : 'Remettre', () => agir(async () => { await appel('POST', `/api/admin/tarif/${t.id}/actif`, { actif: !t.actif }); await ouvrir(id); })),
+        t.nom === 'Invitation' && !t.actif ? el('span', {}, '') : bouton(t.actif ? 'Retirer' : 'Remettre', () => agir(async () => { await appel('POST', `/api/admin/tarif/${t.id}/actif`, { actif: !t.actif }); await ouvrir(id); })),
         t.type === 'don' || t.nom === 'Invitation' ? el('span', {}, '') : bouton('Quota', () => changerQuota(t)),
         t.type === 'don' || t.nom === 'Invitation' ? el('span', {}, '') : (t.reserve
           ? bouton('Retirer le code', () => agir(async () => { await appel('POST', `/api/admin/tarif/${t.id}/code`, { retirer: true }); await ouvrir(id); }, 'Le tarif est de nouveau ouvert à tous.'))

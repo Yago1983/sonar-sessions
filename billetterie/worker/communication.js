@@ -69,9 +69,9 @@ export async function tacheCommunication(env, deps) {
     await env.DB.prepare("INSERT INTO etat (cle, valeur) VALUES ('cron_dernier', ?) ON CONFLICT (cle) DO UPDATE SET valeur = excluded.valeur").bind(t).run();
   } catch { /* le repère ne doit jamais bloquer la tâche */ }
 
-  // Événements concernés : à venir ou terminés depuis moins de 4 jours (3 requêtes au plus par passage).
+  // Événements concernés : à venir ou terminés depuis moins de 4 jours (5 au plus par passage : budget de requêtes d'un Worker gratuit).
   const { results: evenements } = await env.DB.prepare(
-    'SELECT * FROM evenements WHERE debut_le > ? ORDER BY debut_le LIMIT 20').bind(iso(ajouterSecondes(maintenant, -4 * 24 * 3600))).all();
+    'SELECT * FROM evenements WHERE debut_le > ? ORDER BY debut_le LIMIT 5').bind(iso(ajouterSecondes(maintenant, -4 * 24 * 3600))).all();
 
   for (const e of evenements) {
     // 1. Liste d'attente (seulement s'il y a des inscrits non prévenus)

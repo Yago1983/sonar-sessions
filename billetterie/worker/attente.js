@@ -1,5 +1,4 @@
-// Liste d'attente : quand c'est complet, quelqu'un laisse son e-mail ; si des places se libèrent (paniers expirés,
-// billets annulés), on le prévient UNE fois par mail avec le lien de la vente. Premier arrivé, premier prévenu.
+// Liste d'attente : quand c'est complet, quelqu'un laisse son e-mail ; si des places se libèrent (paniers expirés), on le prévient UNE fois par mail avec le lien de la vente. Premier arrivé, premier prévenu.
 // Aucun billet n'est réservé : la vente reste ouverte à tous (la jauge protège toujours).
 import { construireMailMessage } from './mail.js';
 import { noter } from './journal.js';
@@ -7,7 +6,7 @@ import { ajouterSecondes, iso, idAleatoire, venteOuverte } from './outils.js';
 import { empreinteIp } from './secrets.js';
 
 export const MAX_ATTENTE_PAR_EVENEMENT = 500;
-export const MAX_PREVENUS_PAR_PASSAGE = 15;   // limite de requêtes d'un Worker : 1 mail + 1 mise à jour par personne
+export const MAX_PREVENUS_PAR_PASSAGE = 5;    // limite de requêtes d'un Worker : 1 mail + 1 mise à jour par personne
 export const MAX_INSCRIPTIONS_PAR_IP = 5;     // par fenêtre de 15 minutes
 
 /** Places vendables encore libres (jauge - invités réservés - commandes payées ou paniers valides). */
