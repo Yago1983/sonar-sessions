@@ -31,6 +31,7 @@ import { ESSAIS_MAIL_MAX } from './finaliser.js';
 import { empreinteIp, secretQr } from './secrets.js';
 import { pilotage } from './pilotage.js';
 import { inscrireAttente } from './attente.js';
+import { tacheCommunication } from './communication.js';
 import { turnstileActif, verifierTurnstile } from './turnstile.js';
 
 /** Dépendances par défaut (les tests les remplacent par des faux : Stripe, e-mail, horloge). */
@@ -237,6 +238,9 @@ export async function tacheplanifiee(env, deps) {
     `SELECT id FROM commandes WHERE statut = 'payee' AND finalisee_le IS NOT NULL AND mail_envoye_le IS NULL AND mail_essais >= ? LIMIT 20`,
   ).bind(ESSAIS_MAIL_MAX).all();
   for (const c of abandonnes) await noterUneFois(env, maintenant, 'alerte', 'mail_abandon', c.id, 'plafond atteint');
+
+  // 4 bis. Liste d'attente, rappel, remerciement, seuils : un souci ici ne doit jamais bloquer le reste de la tâche.
+  try { await tacheCommunication(env, deps); } catch (e) { await noter(env, maintenant, 'erreur', 'communication_exception', null, String(e && e.message || 'echec').slice(0, 100)); }
 
   // 5. Les alertes sortent de la base : un e-mail récapitulatif à l'organisateur (variable ALERTE_EMAIL).
   await envoyerAlertes(env, deps);

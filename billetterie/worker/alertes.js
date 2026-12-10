@@ -23,7 +23,7 @@ export async function envoyerAlertes(env, deps) {
   if (results.length === 0) return { envoyees: 0 };
 
   const lignes = results.map((a) => {
-    const base = `#${a.id} | ${a.quand} | ${a.evenement}${a.commande_id ? ` | commande ${a.commande_id}` : ''}${a.detail ? ` | ${a.detail}` : ''}`;
+    const base = `#${a.id} | ${a.quand} | ${a.evenement}${a.commande_id ? ` | ${['seuil_80', 'evenement_complet', 'rappel_partiel', 'merci_partiel'].includes(a.evenement) ? 'événement' : 'commande'} ${a.commande_id}` : ''}${a.detail ? ` | ${a.detail}` : ''}`;
     return { base, conseil: ALERTES_PAR_MAIL[a.evenement] };
   });
   const sujet = `Billetterie Sonar Sessions : ${results.length} alerte${results.length > 1 ? 's' : ''} à traiter`;

@@ -553,7 +553,7 @@ describe('mail des billets : mise en page', () => {
       billets: [{ id: 'AAAAAAAAAAAAAAAAAAAAAA', tarif_nom: 'Normal' }, { id: 'BBBBBBBBBBBBBBBBBBBBBB', tarif_nom: 'Solidaire' }],
       urlBase: 'https://exemple.invalid', secretQr,
     });
-    expect(m.pieces).toHaveLength(3);
+    expect(m.pieces).toHaveLength(4); // logo + 2 QR + fichier agenda
     expect(m.pieces[1].content_id).toBe('qr-billet-1');
     expect(m.html).toContain('cid:qr-billet-2');
     expect(m.html).not.toContain('<b>'); // nom échappé

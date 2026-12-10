@@ -58,6 +58,18 @@ export function creerFauxMailer({ echec = false } = {}) {
   };
 }
 
+/** Fichier agenda (.ics) d'un événement : durée supposée de 3 heures (l'heure de fin n'est pas connue de la billetterie). */
+export function construireIcs(evenement, maintenant = new Date()) {
+  const debut = new Date(evenement.debut_le);
+  if (Number.isNaN(debut.getTime())) return null;
+  const fin = new Date(debut.getTime() + 3 * 3600 * 1000);
+  const f = (d) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  const esc = (t) => String(t ?? '').replace(/[\\;,]/g, (c) => `\\${c}`).replace(/\r?\n/g, '\\n').replace(/[\u0000-\u001f]/g, ' ');
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Sonar Artists//Billetterie//FR', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'BEGIN:VEVENT',
+    `UID:${String(evenement.id || 'evenement').replace(/[^A-Za-z0-9_-]/g, '')}@sonarartists.be`, `DTSTAMP:${f(maintenant)}`, `DTSTART:${f(debut)}`, `DTEND:${f(fin)}`,
+    `SUMMARY:${esc(evenement.nom)}`, ...(evenement.lieu ? [`LOCATION:${esc(evenement.lieu)}`] : []), 'END:VEVENT', 'END:VCALENDAR'].join('\r\n') + '\r\n';
+}
+
 export function echapperHtml(t) {
   return String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
@@ -87,6 +99,7 @@ export async function construireMailBillets({ commande, evenement, billets, urlB
   const quand = dateLisible(evenement.debut_le);
   const total = billets.length;
   const pieces = [{ filename: 'logo-sonar-artists.png', content: LOGO_BLANC_PNG_BASE64, content_type: 'image/png', content_id: 'logo-sonar' }];
+  const ics = construireIcs(evenement);
   const cartes = [];
   for (let i = 0; i < total; i++) {
     const b = billets[i];
@@ -110,6 +123,7 @@ ${evenement.lieu ? `<div style="font-size:15px;margin-top:2px;color:${DOUX};">${
 <a href="${echapperHtml(lien)}" style="color:${MAUVE};">Ouvrir ce billet sur le web</a></td></tr>
 </table>`);
   }
+  if (ics) pieces.push({ filename: 'evenement.ics', content: versBase64(new TextEncoder().encode(ics)), content_type: 'text/calendar' });
   const html = `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark"><title>Vos billets - ${echapperHtml(evenement.nom)}</title></head>
 <body style="margin:0;padding:0;background:#ebe7ee;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#ebe7ee;"><tr><td align="center" style="padding:24px 10px;">
@@ -120,7 +134,7 @@ ${evenement.lieu ? `<div style="font-size:15px;margin-top:2px;color:${DOUX};">${
 </tr></table></td></tr>
 <tr><td style="padding:30px 28px 8px 28px;font-family:${POLICE};color:${TEXTE};">
 <div style="font-size:24px;line-height:1.25;font-weight:700;">${commande.invite ? 'Votre invitation est prête' : 'Vos billets sont prêts'}</div>
-<div style="font-size:16px;line-height:1.6;margin-top:14px;">Bonjour ${echapperHtml(commande.nom)},<br>${commande.invite ? 'vous êtes invité(e) à cet événement.' : 'votre commande est confirmée.'} ${total > 1 ? 'Chaque place a son propre billet ci-dessous : vous pouvez transférer ce mail aux personnes qui viennent avec vous.' : 'Votre billet se trouve ci-dessous.'} Les QR codes sont aussi joints à ce mail, en images.</div>
+<div style="font-size:16px;line-height:1.6;margin-top:14px;">Bonjour ${echapperHtml(commande.nom)},<br>${commande.invite ? 'vous êtes invité(e) à cet événement.' : 'votre commande est confirmée.'} ${total > 1 ? 'Chaque place a son propre billet ci-dessous : vous pouvez transférer ce mail aux personnes qui viennent avec vous.' : 'Votre billet se trouve ci-dessous.'} Les QR codes sont aussi joints à ce mail, en images, avec un fichier pour ajouter la date à votre agenda.</div>
 </td></tr>
 <tr><td style="padding:18px 28px 6px 28px;">${cartes.join('\n')}</td></tr>
 <tr><td style="padding:0 28px 28px 28px;font:14px/1.6 ${POLICE};color:${DOUX};">Chaque billet ne peut être scanné qu'une seule fois : évitez de le publier sur les réseaux sociaux.</td></tr>

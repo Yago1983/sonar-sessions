@@ -13,6 +13,10 @@ export const ALERTES_PAR_MAIL = {
   remboursement_partiel_a_traiter: 'Remboursement partiel fait dans Stripe : décider à la main du sort des billets.',
   paiement_sans_billet: 'Commande payée mais les billets n\'ont pas pu être créés correctement : à vérifier.',
   mail_abandon: 'Le mail des billets n\'a pas pu partir après plusieurs essais : renvoyer les liens à la main.',
+  seuil_80: 'Plus de 80 % des places vendables sont prises (ou réservées en panier) : penser à la communication et à la porte.',
+  evenement_complet: 'L\'événement est complet : les places en ligne sont toutes prises ou réservées (une liste d\'attente reçoit les inscriptions).',
+  rappel_partiel: 'Le rappel automatique n\'est pas parti pour tout le monde (échec d\'envoi ou trop de destinataires) : vérifier dans Resend et prévenir les autres à la main.',
+  merci_partiel: 'Le mail de remerciement n\'est pas parti pour tout le monde (échec d\'envoi ou trop de destinataires) : vérifier dans Resend.',
   litige_charge: 'Un litige (contestation de paiement) a été ouvert chez Stripe : à traiter dans Stripe avant la date limite.',
 };
 
