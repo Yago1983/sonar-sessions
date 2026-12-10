@@ -94,8 +94,12 @@ Pour relancer les tests : ouvrir un terminal dans le dossier `billetterie` puis 
 10. Activer la protection contre les abus dans Cloudflare (gratuit, à faire par vous, le code seul ne suffit pas) :
     - une **règle de limitation de débit** (Sécurité > WAF > Règles de limitation de débit) sur `POST /api/commande`
       et `POST /api/entree/connexion` (par exemple 10 requêtes par minute et par adresse, action « Bloquer ») ;
-    - **Turnstile** (anti-robot gratuit de Cloudflare) sur le formulaire de vente : il reste à l'ajouter à `vente.html`
-      et à vérifier son jeton dans le Worker (pas encore fait dans cette version de test).
+    - **Turnstile** (anti-robot gratuit de Cloudflare) : le code est prêt (formulaire `vente.js` + vérification dans
+      `worker/turnstile.js`) mais **inactif** tant que deux choses ne sont pas posées par vous : (1) dans Cloudflare >
+      Turnstile, créer un widget pour `sonarsessions.sonarartists.be`, puis poser le **secret** sur le Worker sous le
+      nom `TURNSTILE_SECRET` ; (2) mettre la **clé de site** (publique) dans `billet/config.js` : `turnstile: '0x...'`.
+      Sans le secret, rien ne change ; avec le secret mais sans la clé de site, la vente en ligne serait refusée :
+      posez toujours les deux ensemble. La caisse de l'équipe n'est pas concernée.
     Le Worker a déjà ses propres plafonds (3 paniers ouverts par adresse, 40 par événement), mais ils ne remplacent pas cette règle.
 11. Décider quand brancher la vente sur la page publique (ce n'est PAS fait).
 

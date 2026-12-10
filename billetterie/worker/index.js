@@ -30,10 +30,11 @@ import { nettoyerDonneesPersonnelles } from './rgpd.js';
 import { ESSAIS_MAIL_MAX } from './finaliser.js';
 import { secretQr } from './secrets.js';
 import { pilotage } from './pilotage.js';
+import { turnstileActif, verifierTurnstile } from './turnstile.js';
 
 /** Dépendances par défaut (les tests les remplacent par des faux : Stripe, e-mail, horloge). */
 export function dependancesParDefaut(env) {
-  return { maintenant: () => new Date(), stripe, mailer: creerMailerResend(env) };
+  return { maintenant: () => new Date(), stripe, mailer: creerMailerResend(env), turnstile: verifierTurnstile };
 }
 
 function entetesCors(request, env) {
@@ -77,6 +78,11 @@ async function router(request, env, deps, chemin) {
   if (m === 'POST' && chemin === '/api/commande') {
     let corps;
     try { corps = await request.json(); } catch { return reponseJson({ erreur: 'Demande invalide.' }, 400); }
+    if (turnstileActif(env)) {
+      const verifier = deps.turnstile || verifierTurnstile;
+      const ok = await verifier(env, corps && corps.turnstile, request.headers.get('cf-connecting-ip'));
+      if (!ok) return reponseJson({ erreur: 'Vérification anti-robots échouée. Rechargez la page et réessayez.' }, 403);
+    }
     const res = await creerCommande(env, deps, corps, request);
     return reponseJson(res.corps, res.statut);
   }

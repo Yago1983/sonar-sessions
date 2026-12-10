@@ -45,6 +45,26 @@
   }
   $('formulaire').addEventListener('input', calculer);
 
+  // Anti-robots Turnstile : actif seulement si une clé de site publique est mise dans billet/config.js (turnstile: '...').
+  var jetonTurnstile = '';
+  if (window.SS_CONFIG.turnstile) {
+    var zone = document.createElement('div');
+    zone.id = 'zone-turnstile';
+    $('payer').parentNode.insertBefore(zone, $('payer'));
+    window.onloadTurnstile = function () {
+      window.turnstile.render('#zone-turnstile', {
+        sitekey: window.SS_CONFIG.turnstile, language: 'fr',
+        callback: function (j) { jetonTurnstile = j; },
+        'expired-callback': function () { jetonTurnstile = ''; },
+        'error-callback': function () { jetonTurnstile = ''; }
+      });
+    };
+    var sc = document.createElement('script');
+    sc.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=onloadTurnstile';
+    sc.async = true; sc.defer = true;
+    document.head.appendChild(sc);
+  }
+
   $('formulaire').addEventListener('submit', function (e) {
     e.preventDefault();
     $('erreur').textContent = '';
@@ -58,6 +78,10 @@
     if ($('cd').checked && cd) lignes.push({ tarif_id: cd.id, quantite: 1 });
     // On n'envoie JAMAIS de prix : seulement des identifiants de tarif et des quantités.
     var corps = { evenement_id: EVT, nom: $('nom').value, email: $('email').value, lignes: lignes, don_centimes: donCentimes() };
+    if (window.SS_CONFIG.turnstile) {
+      if (!jetonTurnstile) return ($('erreur').textContent = 'Merci de patienter pendant la vérification anti-robots, puis de réessayer.');
+      corps.turnstile = jetonTurnstile;
+    }
     $('payer').disabled = true;
     fetch(API + '/api/commande', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(corps) })
       .then(function (r) { return r.json().then(function (d) { return { statut: r.status, data: d }; }); })
@@ -65,6 +89,7 @@
         if (r.statut === 200 && /^https:\/\//.test(r.data.url_paiement)) { location.href = r.data.url_paiement; return; }
         $('erreur').textContent = r.data.erreur || 'Une erreur est survenue. Réessayez.';
         $('payer').disabled = false;
+        if (window.SS_CONFIG.turnstile && window.turnstile) { jetonTurnstile = ''; try { window.turnstile.reset(); } catch (e) {} }
       }, function () { $('erreur').textContent = 'Pas de connexion. Réessayez.'; $('payer').disabled = false; });
   });
 })();

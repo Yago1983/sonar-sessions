@@ -562,3 +562,27 @@ describe('mail des billets : mise en page', () => {
     expect(typeof (await verifierQr(secretQr, `SS1.AAAAAAAAAAAAAAAAAAAAAA.${'A'.repeat(22)}`))).not.toBe('string');
   });
 });
+
+describe('Turnstile (anti-robots, vente en ligne)', () => {
+  const corps = { evenement_id: 'jam', nom: 'Test', email: 'a@test.invalid', lignes: [{ tarif_id: 'solidaire', quantite: 1 }] };
+
+  it('inactif sans secret : la commande passe comme avant', async () => {
+    const c = creerContexte();
+    const r = await c.appel('POST', '/api/commande', corps);
+    expect(r.status).toBe(200);
+  });
+
+  it('actif : refuse sans jeton ou avec un mauvais jeton, accepte avec un bon', async () => {
+    const c = creerContexte({ envSupp: { TURNSTILE_SECRET: 'secret-de-test-123' } });
+    c.deps.turnstile = async (env, jeton) => jeton === 'bon-jeton-turnstile';
+    expect((await c.appel('POST', '/api/commande', corps)).status).toBe(403);
+    expect((await c.appel('POST', '/api/commande', { ...corps, turnstile: 'mauvais-jeton-xx' })).status).toBe(403);
+    expect((await c.appel('POST', '/api/commande', { ...corps, turnstile: 'bon-jeton-turnstile' })).status).toBe(200);
+  });
+
+  it('actif : la vente à la porte (caisse) n\'est pas concernée par Turnstile', async () => {
+    const c = creerContexte({ envSupp: { TURNSTILE_SECRET: 'secret-de-test-123' } });
+    const r = await c.appel('POST', '/api/entree/vente', {}); // sans appareil : 401, pas 403 Turnstile
+    expect(r.status).toBe(401);
+  });
+});
