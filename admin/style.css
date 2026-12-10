@@ -6,7 +6,7 @@ header { display:flex; justify-content:space-between; align-items:center; gap:10
 h1 { font-size:1.3rem; margin:0; } h2 { margin:6px 0; font-size:1.2rem; } h3 { margin:14px 0 2px; font-size:1.05rem; color:var(--mauve); }
 p { margin:0; line-height:1.4; } .doux { color:var(--doux); font-size:.92rem; }
 [hidden] { display:none !important; }
-input, select { width:100%; font:inherit; padding:10px 12px; border-radius:10px; border:2px solid var(--ligne); background:var(--carte); color:var(--texte); }
+input, select, textarea { width:100%; font:inherit; padding:10px 12px; border-radius:10px; border:2px solid var(--ligne); background:var(--carte); color:var(--texte); }
 input:focus, select:focus { outline:none; border-color:var(--mauve); }
 button { font:inherit; font-weight:700; padding:12px 16px; border:0; border-radius:10px; background:var(--mauve); color:#fff; cursor:pointer; }
 button.secondaire { background:var(--carte); border:2px solid var(--ligne); } button.danger { background:var(--rouge); }
@@ -25,3 +25,8 @@ details { background:var(--carte); border:1px solid var(--ligne); border-radius:
 
 table { width:100%; border-collapse:collapse; } td, th { border-bottom:1px solid var(--ligne); padding:6px 4px; text-align:left; font-size:.92rem; } .case { width:22px; height:22px; border:2px solid var(--texte); display:inline-block; vertical-align:middle; }
 @media print { body { background:#fff; color:#000; } .noprint, header, #message { display:none !important; } td, th { border-color:#999; } .case { border-color:#000; } .doux { color:#444; } }
+
+textarea { font:inherit; padding:10px 12px; border-radius:10px; border:2px solid var(--ligne); background:var(--carte); color:var(--texte); width:100%; }
+.case-ligne { display:flex; gap:10px; align-items:center; } .case-ligne input { width:22px; height:22px; flex:none; }
+table.rapport { width:100%; border-collapse:collapse; font-size:.9rem; } table.rapport th, table.rapport td { border-bottom:1px solid var(--ligne); padding:6px 8px; text-align:left; }
+@media print { #vue-rapport .noprint { display:none; } }

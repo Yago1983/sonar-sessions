@@ -26,6 +26,7 @@
   <section id="vue-liste" hidden>
     <h2>Événements</h2>
     <div id="liste-evenements"></div>
+    <div class="rang"><button id="voir-etat" class="petit secondaire">État du système</button><button id="voir-journal" class="petit secondaire">Journal</button></div>
     <details>
       <summary>Créer un événement</summary>
       <form id="form-evenement" class="grille">
@@ -69,16 +70,64 @@
       </form>
     </details>
 
+    <h3>Programmation et messages automatiques</h3>
+    <p class="doux">Ouverture et fermeture de la vente à une date précise (heure de Belgique), rappel la veille et remerciement le lendemain. Rien n'est envoyé tant que les cases ne sont pas cochées.</p>
+    <form id="form-programme" class="grille">
+      <label>La vente ouvre le<input name="ouvre" type="datetime-local"></label>
+      <label>La vente ferme le<input name="ferme" type="datetime-local"></label>
+      <label class="case-ligne"><input name="rappel" type="checkbox"> Rappel automatique la veille (aux détenteurs d'un billet)</label>
+      <label class="case-ligne"><input name="merci" type="checkbox"> Remerciement le lendemain (à ceux dont le billet a été scanné)</label>
+      <button type="submit">Enregistrer</button>
+    </form>
+
+    <h3>Inviter quelqu'un (billet gratuit)</h3>
+    <p class="doux" id="info-invites"></p>
+    <form id="form-invitation" class="grille">
+      <label>Nom<input name="nom" required maxlength="100"></label>
+      <label>E-mail (facultatif : le billet y est envoyé)<input name="email" type="email" maxlength="200"></label>
+      <label>Places<input name="places" type="number" min="1" max="6" value="1" required></label>
+      <label>Note (facultatif)<input name="note" maxlength="300"></label>
+      <button type="submit">Créer l'invitation</button>
+    </form>
+
+    <h3>Billets : corriger, réémettre</h3>
+    <p class="doux">Pour changer un nom, remplacer un billet perdu (l'ancien QR est annulé, un nouveau est envoyé) ou annuler un billet.</p>
+    <form id="form-recherche" class="rang"><input id="recherche" placeholder="Nom ou début de référence" maxlength="60" aria-label="Recherche"><button type="submit" class="petit">Chercher</button></form>
+    <div id="liste-billets"></div>
+
+    <h3>Mail à tous les détenteurs d'un billet</h3>
+    <p class="doux">Pour un changement de lieu ou une info pratique. Vous voyez d'abord le nombre de destinataires, vous pouvez vous envoyer un essai, puis vous confirmez.</p>
+    <form id="form-message" class="grille">
+      <label>Sujet<input name="sujet" required maxlength="150"></label>
+      <label>Message<textarea name="texte" required rows="5" maxlength="5000"></textarea></label>
+      <label>Adresse pour l'essai<input name="essai" type="email" maxlength="200" placeholder="votre adresse"></label>
+      <div class="rang"><button type="button" id="msg-essai" class="petit secondaire">Envoyer un essai</button><button type="button" id="msg-apercu" class="petit">Voir les destinataires</button></div>
+    </form>
+    <div id="msg-resultat"></div>
+
+    <h3>Liste d'attente</h3>
+    <p class="doux" id="info-attente"></p>
+
     <h3>Liste de secours</h3>
     <p class="doux">À imprimer avant la soirée : si le réseau tombe, on coche les noms sur papier.</p>
     <button id="liste-secours" class="petit">Ouvrir la liste imprimable</button>
 
     <h3>Comptabilité</h3>
     <p class="doux">Fichier pour le tableur : une ligne par billet, CD ou don, avec TVA. Sans nom ni e-mail.</p>
-    <button id="export-csv" class="petit">Télécharger le CSV des ventes</button>
+    <div class="rang"><button id="export-csv" class="petit">Télécharger le CSV des ventes</button><button id="voir-rapport" class="petit">Rapport de clôture</button></div>
 
     <h3>Dernières commandes</h3>
     <div id="liste-commandes"></div>
+  </section>
+  <section id="vue-rapport" hidden>
+    <div class="rang noprint"><button id="fermer-rapport" class="petit secondaire">← Retour</button><button id="rapport-csv" class="petit">Télécharger en CSV</button><button id="rapport-imprimer" class="petit">Imprimer</button></div>
+    <h2 id="rapport-titre"></h2>
+    <div id="rapport-corps"></div>
+  </section>
+  <section id="vue-etat" hidden>
+    <div class="rang"><button id="fermer-etat" class="petit secondaire">← Retour</button></div>
+    <h2 id="etat-titre">État du système</h2>
+    <div id="etat-corps"></div>
   </section>
   <section id="vue-impression" hidden>
     <div class="rang noprint"><button id="fermer-impression" class="petit secondaire">← Retour</button><button id="lancer-impression" class="petit">Imprimer</button></div>
