@@ -4,6 +4,21 @@
   var API = window.SS_CONFIG.api;
   var params = new URLSearchParams(location.search);
   var $ = function (id) { return document.getElementById(id); };
+  var evenementCourant = null;
+  function ics(e) {
+    var f = function (d) { return new Date(d).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, ''); };
+    var esc = function (t) { return String(t || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n'); };
+    var debut = new Date(e.debut_le);
+    return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Sonar Artists//Billetterie//FR', 'BEGIN:VEVENT',
+      'UID:' + (e.id || 'evt') + '@sonarsessions.sonarartists.be', 'DTSTAMP:' + f(new Date()), 'DTSTART:' + f(debut),
+      'DTEND:' + f(new Date(debut.getTime() + 3 * 3600000)), 'SUMMARY:' + esc(e.nom), 'LOCATION:' + esc(e.lieu), 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+  }
+  if ($('agenda')) $('agenda').addEventListener('click', function () {
+    if (!evenementCourant) return;
+    var url = URL.createObjectURL(new Blob([ics(evenementCourant)], { type: 'text/calendar' }));
+    var a = document.createElement('a'); a.href = url; a.download = 'concert.ics'; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 5000);
+  });
   if ($('imprimer')) $('imprimer').addEventListener('click', function () { window.print(); });
   var euros = function (c) { return (c / 100).toFixed(2).replace('.', ',') + ' €'; };
 
@@ -18,6 +33,7 @@
       if (r.statut !== 200) { voir('none'); return erreur('Billet introuvable. Vérifiez le lien reçu par e-mail.'); }
       var b = r.data;
       $('evenement-nom').textContent = b.evenement.nom;
+      evenementCourant = b.evenement;
       $('evenement-quand').textContent = new Date(b.evenement.debut_le).toLocaleString('fr-BE', {
         dateStyle: 'full', timeStyle: 'short', timeZone: 'Europe/Brussels' }) + (b.evenement.lieu ? ' · ' + b.evenement.lieu : '');
       $('billet-nom').textContent = b.nom;
